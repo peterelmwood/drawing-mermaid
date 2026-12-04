@@ -80,4 +80,4 @@ specs/              Feature specifications (created by /speckit-specify)
 
 ## License
 
-No license has been chosen yet.
+[MIT](LICENSE)
