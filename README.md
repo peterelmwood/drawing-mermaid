@@ -53,7 +53,7 @@ The Spec Kit skills are installed for Claude Code in `.claude/skills`. Open the 
 | 8 | `/speckit-implement` | Carry out the tasks |
 | 9 | `/speckit-converge` | Assess the codebase and append remaining work as tasks |
 
-The constitution in `.specify/memory/constitution.md` is still the unfilled template, so `/speckit-constitution` is the first thing to run.
+The project's governing principles are ratified in [`.specify/memory/constitution.md`](.specify/memory/constitution.md); amend them only through `/speckit-constitution`. The next step is `/speckit-specify`.
 
 ## Repository layout
 
