@@ -1,0 +1,20 @@
+node_modules/
+dist/
+build/
+coverage/
+reports/
+playwright-report/
+test-results/
+.stryker-tmp/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Spec Kit and agent files are managed by their own tools
+.specify/
+.claude/
+specs/
+
+# Generated data
+tests/corpus/sketches/
+tests/corpus/baseline.json

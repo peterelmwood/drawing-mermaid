@@ -1,0 +1,49 @@
+{
+  "name": "drawing-mermaid",
+  "version": "0.1.0",
+  "description": "Turn hand- or mouse-drawn diagrams into Mermaid diagrams, live, as you draw.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint . --max-warnings 0 && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "mutation": "stryker run",
+    "accuracy": "vitest run --config vitest.gates.config.ts tests/corpus",
+    "accuracy:baseline": "tsx scripts/update-baseline.ts",
+    "perf": "tsx tests/perf/conversion.gate.ts",
+    "e2e": "playwright test",
+    "licenses": "tsx scripts/check-licenses.ts",
+    "check": "npm run lint && npm run typecheck && npm test && npm run mutation",
+    "corpus:generate": "tsx scripts/generate-corpus.ts"
+  },
+  "dependencies": {
+    "mermaid": "^12.4.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/typescript-checker": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@types/node": "^24.19.4",
+    "eslint": "^10.16.0",
+    "fast-check": "^4.11.0",
+    "jsdom": "^31.0.1",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Draw a flowchart by hand and get Mermaid text for it, live, as you draw."
+    />
+    <title>drawing-mermaid</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="toolbar" data-testid="toolbar" role="toolbar" aria-label="Commands">
+        <h1 class="title">drawing-mermaid</h1>
+        <div class="group">
+          <button type="button" data-testid="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+          <button type="button" data-testid="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+        </div>
+        <div class="group">
+          <button type="button" data-testid="new" title="Start a new, empty drawing">New</button>
+          <button type="button" data-testid="open" title="Open a saved drawing (Ctrl+O)">
+            Open
+          </button>
+          <button type="button" data-testid="save" title="Save this drawing to a file (Ctrl+S)">
+            Save
+          </button>
+          <span class="unsaved" data-testid="unsaved" hidden>Unsaved changes</span>
+        </div>
+        <div class="group">
+          <button
+            type="button"
+            data-testid="copy"
+            title="Copy the Mermaid text to the clipboard"
+            disabled
+          >
+            Copy Mermaid
+          </button>
+        </div>
+        <label class="pause">
+          Convert after a pause of
+          <input
+            type="number"
+            data-testid="pause-seconds"
+            min="0.5"
+            max="10"
+            step="0.1"
+            value="1.5"
+            inputmode="decimal"
+          />
+          seconds
+        </label>
+        <input
+          class="file-input"
+          type="file"
+          data-testid="open-file"
+          accept=".json,application/json"
+          aria-label="Saved drawing to open"
+          tabindex="-1"
+          hidden
+        />
+      </header>
+
+      <main class="workspace">
+        <section class="canvas-region" aria-label="Drawing">
+          <div class="canvas" data-testid="canvas">
+            <canvas class="layer" data-layer="document" aria-hidden="true"></canvas>
+            <canvas class="layer" data-layer="active" aria-hidden="true"></canvas>
+          </div>
+        </section>
+
+        <section class="output" aria-label="Mermaid output">
+          <h2 id="text-heading">Mermaid text</h2>
+          <pre
+            class="mermaid-text"
+            data-testid="mermaid-text"
+            data-empty="true"
+            tabindex="0"
+            aria-labelledby="text-heading"
+          ></pre>
+          <h2 id="preview-heading">Preview</h2>
+          <div
+            class="mermaid-preview"
+            data-testid="mermaid-preview"
+            data-state="empty"
+            role="img"
+            aria-labelledby="preview-heading"
+          ></div>
+        </section>
+      </main>
+
+      <p class="status" data-testid="status" role="status" aria-live="polite"></p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
