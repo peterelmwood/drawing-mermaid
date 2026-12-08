@@ -8,16 +8,18 @@
 .env.*
 !.env.example
 
-# Dependencies and build output (stack not chosen yet; extend once it is)
+# Dependencies and build output
 node_modules/
 dist/
 build/
 out/
 coverage/
-.venv/
-venv/
-__pycache__/
-*.py[cod]
+
+# Test and quality-gate output
+reports/
+playwright-report/
+test-results/
+.stryker-tmp/
 
 # Logs and temp files
 *.log
