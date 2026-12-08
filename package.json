@@ -2,6 +2,22 @@
   "name": "drawing-mermaid",
   "version": "0.1.0",
   "description": "Turn hand- or mouse-drawn diagrams into Mermaid diagrams, live, as you draw.",
+  "keywords": [
+    "mermaid",
+    "diagram",
+    "flowchart",
+    "sketch",
+    "drawing",
+    "handwriting-recognition"
+  ],
+  "homepage": "https://github.com/peterelmwood/drawing-mermaid#readme",
+  "bugs": {
+    "url": "https://github.com/peterelmwood/drawing-mermaid/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/peterelmwood/drawing-mermaid.git"
+  },
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -22,6 +38,7 @@
     "perf": "tsx tests/perf/conversion.gate.ts",
     "e2e": "playwright test",
     "licenses": "tsx scripts/check-licenses.ts",
+    "package": "npm run build && tsx scripts/package-app.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run mutation",
     "corpus:generate": "tsx scripts/generate-corpus.ts"
   },

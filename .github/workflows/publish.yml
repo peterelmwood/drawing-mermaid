@@ -1,0 +1,61 @@
+name: Publish
+
+# Publishes the runnable app to npm as @peterelmwood/drawing-mermaid when a GitHub Release is
+# published. The release's tag must be "v" followed by the version in package.json.
+#
+# No npm token is stored: npm accepts the publish because this workflow file is registered
+# as a trusted publisher of the package on npmjs.com (docs/releasing.md has the one-time
+# setup). The file name is part of that registration, so do not rename this file without
+# updating it there.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Lets npm verify that the publish comes from this workflow (trusted publishing).
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - name: The release tag matches the version in package.json
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version="$(node --print "require('./package.json').version")"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The release tag is $TAG, but package.json has version $version (expected tag v$version)."
+            exit 1
+          fi
+      - name: Static checks (zero warnings)
+        run: npm run lint
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit and property tests
+        run: npm test
+      - name: Build the app and assemble the package
+        run: npm run package
+      - name: Dependency licenses of the built app
+        run: npm run licenses
+      - name: The packaged command runs
+        run: test "$(node build/package/bin/main.js --version)" = "$(node --print "require('./package.json').version")"
+      - name: Publish
+        run: npm publish ./build/package --access public

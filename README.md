@@ -36,6 +36,18 @@ Known limits of this version: flowcharts only; shapes should be roughly upright;
 
 The app is published at <https://peterelmwood.github.io/drawing-mermaid/>. Each push to `main` rebuilds and redeploys it through [`.github/workflows/pages.yml`](.github/workflows/pages.yml); the site is the same static build that `npm run build` produces.
 
+## Install from npm
+
+> Not published yet: the first release is still to be made (see [`docs/releasing.md`](docs/releasing.md)).
+
+With [Node.js](https://nodejs.org/) 24 or later, this serves the app on your own computer and prints its address:
+
+```powershell
+npx @peterelmwood/drawing-mermaid
+```
+
+Add `--port <number>` to choose the port. The package contains the built app and nothing else to install.
+
 ## Run it locally
 
 Requires [Node.js](https://nodejs.org/) 24 or later.
@@ -97,13 +109,14 @@ src/
   core/             Pure TypeScript, no DOM: geometry, model and undo history,
                     recognition, Mermaid text, saved files, session
   ui/               Canvas drawing, pointer input, panels, files, clipboard
+  cli/              The `drawing-mermaid` command of the npm package
 tests/
   unit/ property/   Vitest and fast-check
   corpus/           Labelled sketches and the accuracy gate
   perf/             Conversion time budget
   e2e/              Playwright
-scripts/            Corpus generator, baseline update, license check
-docs/               The saved-file format
+scripts/            Corpus generator, baseline update, license check, npm packaging
+docs/               The saved-file format, and how to release to npm
 specs/              Feature specifications, plans and tasks (Spec Kit)
 .specify/           Constitution, templates and helper scripts (Spec Kit)
 .claude/skills/     Spec Kit skills for Claude Code (speckit-*)

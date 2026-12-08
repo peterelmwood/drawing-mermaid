@@ -6,7 +6,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** Licenses whose terms allow use in an MIT-licensed product without further obligations. */
 export const ALLOWED_LICENSES: readonly string[] = [
@@ -126,11 +126,18 @@ export interface LicenseProblem {
   readonly license: string | null;
 }
 
-/** Every shipped package whose license is missing or not allowed. */
-export function findProblems(root: string): { checked: number; problems: LicenseProblem[] } {
+export interface ShippedPackage {
+  readonly name: string;
+  readonly version: string;
+  /** Where the package is installed, relative to the project root. */
+  readonly path: string;
+  readonly license: string | null;
+}
+
+/** Every package that ships with the app, in the order of the lockfile. */
+export function shippedPackages(root: string): ShippedPackage[] {
   const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as Lockfile;
-  const problems: LicenseProblem[] = [];
-  let checked = 0;
+  const shipped: ShippedPackage[] = [];
   for (const [path, entry] of Object.entries(lock.packages)) {
     // The empty path is this project; development-only packages are not shipped.
     if (path === '' || entry.dev === true || entry.devOptional === true || entry.link === true) {
@@ -140,17 +147,23 @@ export function findProblems(root: string): { checked: number; problems: License
     if (name in NOT_SHIPPED) {
       continue;
     }
-    checked += 1;
-    const license = declaredLicense(root, path, entry);
-    if (license === null || !isAllowed(license)) {
-      problems.push({
-        name,
-        version: entry.version ?? 'unknown',
-        license,
-      });
-    }
+    shipped.push({
+      name,
+      version: entry.version ?? 'unknown',
+      path,
+      license: declaredLicense(root, path, entry),
+    });
   }
-  return { checked, problems };
+  return shipped;
+}
+
+/** Every shipped package whose license is missing or not allowed. */
+export function findProblems(root: string): { checked: number; problems: LicenseProblem[] } {
+  const shipped = shippedPackages(root);
+  const problems = shipped
+    .filter(({ license }) => license === null || !isAllowed(license))
+    .map(({ name, version, license }) => ({ name, version, license }));
+  return { checked: shipped.length, problems };
 }
 
 /** The names of the not-shipped packages whose marker text is found in the built app. */
@@ -207,4 +220,8 @@ function main(): void {
   }
 }
 
-main();
+// Run the check only when this file is the script being run, so that other scripts can
+// import its functions.
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}
