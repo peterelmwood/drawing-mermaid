@@ -4,6 +4,8 @@ Turn hand- or mouse-drawn diagrams into [Mermaid](https://mermaid.js.org/) diagr
 
 You sketch boxes, arrows and labels; the tool recognizes what you drew and keeps an equivalent Mermaid definition up to date beside it. The sketch is the input, and clean, versionable, text-based Mermaid is the output.
 
+**Try it: <https://peterelmwood.github.io/drawing-mermaid/>**
+
 > **Status: first version built.** The baseline converter described in [`specs/001-sketch-to-mermaid`](specs/001-sketch-to-mermaid/spec.md) is implemented: draw a flowchart, pause, and get Mermaid text and a preview. It runs entirely in the browser; nothing you draw leaves your device.
 
 ## What it does
@@ -45,6 +47,18 @@ npm run dev
 ```
 
 Open the address that is printed. `npm run build` produces a static site in `dist/` that can be served from any folder, and `npm run preview` serves that build locally.
+
+## Deployment
+
+Each push to `main` deploys the app to GitHub Pages at <https://peterelmwood.github.io/drawing-mermaid/>. The workflow [.github/workflows/pages.yml](.github/workflows/pages.yml) builds the app with the environment variable `BASE_PATH` set to the path of the Pages site (`/drawing-mermaid`), which [vite.config.ts](vite.config.ts) uses as the base path, and then publishes `dist/`. The workflow can also be started by hand from the Actions tab. It needs GitHub Pages to be switched on for the repository: Settings → Pages → Source: GitHub Actions.
+
+To preview the deployed form of the build locally:
+
+```powershell
+$env:BASE_PATH = '/drawing-mermaid'; npm run build; npm run preview
+```
+
+Then open `http://localhost:4173/drawing-mermaid/`. The variable stays set in that terminal: remove it (`Remove-Item Env:BASE_PATH`) before you run the end-to-end tests there. Without `BASE_PATH`, the build uses relative paths and is served at `/`.
 
 ## Quality gates
 

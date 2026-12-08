@@ -1,9 +1,24 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
+/**
+ * The path the site is served from.
+ *
+ * Without `BASE_PATH` the build uses relative asset paths, so it works from any folder, and
+ * `npm run dev`, `npm run preview` and the end-to-end tests serve it at `/`. The GitHub Pages
+ * workflow sets `BASE_PATH` to the path of the Pages site (`/drawing-mermaid`), so that the
+ * deployed build, and a local preview of it, use that path.
+ */
+function basePath(): string {
+  const path = process.env.BASE_PATH;
+  if (path === undefined || path === '') {
+    return './';
+  }
+  return path.endsWith('/') ? path : `${path}/`;
+}
+
 export default defineConfig({
-  // Relative asset paths, so the built site works from any folder or sub-path.
-  base: './',
+  base: basePath(),
   resolve: {
     alias: {
       // Not shipped: an unused layout engine under a license this project does not ship
