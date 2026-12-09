@@ -20,4 +20,4 @@ export {
 } from './scheduler';
 export { normalizeLabel } from './labels';
 export { CONNECTION_HIT_TOLERANCE_PX, hitTest } from './hit-test';
-export { insideShape, tidyPath } from './tidy';
+export { hexagonInset, insideShape, tidyPath } from './tidy';

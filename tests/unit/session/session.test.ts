@@ -9,6 +9,12 @@ import {
   type DiagramDocument,
   type EditState,
 } from '../../../src/core/model';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { generateMermaid } from '../../../src/core/mermaid';
+import { parseSavedResult } from '../../../src/core/persistence';
+import { recognize } from '../../../src/core/recognition';
 import { Session, type Recognizer, type SessionChange } from '../../../src/core/session';
 import {
   box,
@@ -21,7 +27,7 @@ import {
   stroke,
   unwrap,
 } from '../../support/builders';
-import { createRng, sketchRectangle } from '../../support/sketch';
+import { createRng, sketchLine, sketchRectangle } from '../../support/sketch';
 
 const line = pts([0, 0], [10, 0], [10, 10]);
 const otherLine = pts([20, 20], [40, 20]);
@@ -32,6 +38,7 @@ const firstConversion: ConvertCommand = {
   conversion: conversion(1, [1], [1]),
   nodes: [node(1, 'rectangle', box(0, 0, 10, 10), [1])],
   connections: [],
+  amendments: [],
 };
 
 /** A recognizer that gives a fixed answer and remembers the documents it was asked about. */
@@ -945,6 +952,169 @@ describe('Session', () => {
         'addStroke',
       ]);
       expect(session.history.redo).toEqual([]);
+    });
+  });
+});
+
+// specs/002-recognition-gaps, User Story 1: a late arrowhead is one conversion, one undo step.
+describe('Session: an arrowhead drawn on a connection that exists already', () => {
+  /** The real recognizer, counting how often it is asked. */
+  function counting(): { readonly recognizer: Recognizer; calls: number } {
+    const counter = {
+      calls: 0,
+      recognizer: (document: DiagramDocument): ConvertCommand | null => {
+        counter.calls += 1;
+        return recognize(document);
+      },
+    };
+    return counter;
+  }
+
+  /** Two rectangles and a plain line between them, drawn by hand and converted. */
+  function linkedSession(recognizer: Recognizer): Session {
+    const session = new Session(recognizer);
+    const rng = createRng(11);
+    const strokes = [
+      ...sketchRectangle(rng, box(100, 100, 140, 80)),
+      ...sketchRectangle(rng, box(100, 320, 140, 80)),
+      ...sketchLine(rng, { x: 170, y: 186 }, { x: 170, y: 314 }),
+    ];
+    for (const points of strokes) {
+      unwrap(session.addStroke(points));
+    }
+    expect(session.convert()).not.toBeNull();
+    expect(session.document.connections.map((link) => link.direction)).toEqual(['undirected']);
+    return session;
+  }
+
+  /** A V at the lower end of that line, pointing at the second rectangle. */
+  const head = pts([162, 302], [170, 314], [178, 302]);
+
+  it('amends the connection in one undo step, sets dirty and notifies once (FR-055)', () => {
+    const session = linkedSession(recognize);
+    unwrap(session.addStroke(head));
+    session.markSaved();
+    const steps = session.history.undo.length;
+    const changes = listen(session);
+    const command = session.convert();
+    expect(command).not.toBeNull();
+    expect(command!.nodes).toEqual([]);
+    expect(command!.connections).toEqual([]);
+    expect(command!.amendments).toHaveLength(1);
+    expect(changes).toEqual([{ kind: 'convert', command }]);
+    expect(session.history.undo).toHaveLength(steps + 1);
+    expect(session.dirty).toBe(true);
+    expect(session.document.connections).toHaveLength(1);
+    expect(session.document.connections[0]).toMatchObject({
+      id: 'e1',
+      from: 'n1',
+      to: 'n2',
+      direction: 'directed',
+      strokeIds: ['s3', 's4'],
+    });
+    expect(generateMermaid(session.document)).toContain('n1 --> n2');
+    expect(historyProblem(session.state)).toBeNull();
+  });
+
+  it('gives the line and the ink back with one undo, and recognizes nothing afterwards (FR-054)', () => {
+    const session = linkedSession(recognize);
+    const before = session.document;
+    unwrap(session.addStroke(head));
+    session.convert();
+    unwrap(session.undo());
+    expect(session.document.connections).toEqual(before.connections);
+    expect(session.document.conversions).toEqual(before.conversions);
+    expect(session.document.strokes.at(-1)).toEqual({ id: 's4', points: head, held: true });
+    expect(generateMermaid(session.document)).toContain('n1 --- n2');
+    // The arrowhead is held: converting again finds nothing, however often it is tried.
+    expect(session.convert()).toBeNull();
+    expect(session.convert()).toBeNull();
+    expect(session.document.connections).toEqual(before.connections);
+  });
+
+  it('restores the amended connection with redo, without asking the recognizer (FR-054)', () => {
+    const counter = counting();
+    const session = linkedSession(counter.recognizer);
+    unwrap(session.addStroke(head));
+    session.convert();
+    const amended = session.document;
+    unwrap(session.undo());
+    const asked = counter.calls;
+    unwrap(session.redo());
+    expect(counter.calls).toBe(asked);
+    expect(session.document).toEqual(amended);
+    expect(session.document.strokes.every((stroke) => !stroke.held)).toBe(true);
+  });
+
+  it('keeps a label through the amendment, its undo and its redo (FR-052)', () => {
+    const session = linkedSession(recognize);
+    unwrap(session.setLabel('e1', 'yes'));
+    unwrap(session.addStroke(head));
+    session.convert();
+    expect(session.document.connections[0]).toMatchObject({ label: 'yes', direction: 'directed' });
+    unwrap(session.undo());
+    expect(session.document.connections[0]).toMatchObject({
+      label: 'yes',
+      direction: 'undirected',
+    });
+    unwrap(session.redo());
+    expect(session.document.connections[0]).toMatchObject({ label: 'yes', direction: 'directed' });
+  });
+
+  describe('in a file of the first version that has the arrowhead as ink', () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const text = readFileSync(
+      join(here, '..', '..', 'fixtures', 'v1', 'late-arrowhead-1.dmd.json'),
+      'utf8',
+    );
+
+    it('opens without converting anything', () => {
+      const counter = counting();
+      const session = new Session(counter.recognizer);
+      const opened = unwrap(parseSavedResult(text));
+      session.load(opened);
+      expect(counter.calls).toBe(0);
+      expect(session.document).toBe(opened.document);
+      expect(session.document.connections.map((link) => link.direction)).toEqual(['undirected']);
+      expect(session.document.strokes.map((stroke) => stroke.held)).toEqual([
+        false,
+        false,
+        false,
+        false,
+      ]);
+      expect(session.dirty).toBe(false);
+    });
+
+    it('joins the arrowhead to its connection at the next conversion, and one undo takes that back', () => {
+      const session = new Session();
+      const opened = unwrap(parseSavedResult(text));
+      session.load(opened);
+      const command = session.convert();
+      expect(command).not.toBeNull();
+      expect(command!.conversion).toEqual({
+        id: 'c2',
+        strokeIds: ['s4'],
+        nodeIds: [],
+        connectionIds: [],
+        amendedConnectionIds: ['e1'],
+      });
+      expect(session.document.connections[0]).toMatchObject({
+        id: 'e1',
+        from: 'n1',
+        to: 'n2',
+        direction: 'directed',
+        strokeIds: ['s3', 's4'],
+      });
+      expect(generateMermaid(session.document)).toBe(
+        'flowchart TD\n    n1["Node 1"]\n    n2["Node 2"]\n    n1 --> n2',
+      );
+      unwrap(session.undo());
+      expect(session.document.connections).toEqual(opened.document.connections);
+      expect(session.document.strokes.at(-1)).toEqual({
+        ...opened.document.strokes.at(-1)!,
+        held: true,
+      });
+      expect(session.convert()).toBeNull();
     });
   });
 });

@@ -2,12 +2,61 @@
 // a seeded simulated hand and writes it to tests/corpus/sketches/. Add a scene here, run the
 // generator, and the accuracy gate picks it up.
 
-import { ink, link, shape, type Scene } from '../support/scene';
-import { sketchLine, sketchScribble, trace, type RawStroke, type Rng } from '../support/sketch';
+import type { Vec } from '../../src/core/geometry';
+import { head, ink, link, shape, type Scene } from '../support/scene';
+import {
+  sketchHexagon,
+  sketchLine,
+  sketchPolygon,
+  sketchRectangle,
+  sketchScribble,
+  trace,
+  type RawStroke,
+  type Rng,
+} from '../support/sketch';
 
 const closedLoop = (rng: Rng, corners: readonly (readonly [number, number])[]): RawStroke[] => {
   const points = corners.map(([x, y]) => ({ x, y }));
   return [trace(rng, [...points, points[0]!])];
+};
+
+/** The corners of a regular polygon about (cx, cy), the first at the top. */
+const regular = (sides: number, cx: number, cy: number, radius: number) =>
+  Array.from({ length: sides }, (_, i) => {
+    const angle = -Math.PI / 2 + (2 * Math.PI * i) / sides;
+    return { x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) };
+  });
+
+/**
+ * A rectangle drawn with one stroke per side and its top side twice, for a scene in which the
+ * two strokes of the top side come before a pause and the other sides after it. `pair` draws
+ * all of it and hands out the two; `rest` hands out the others.
+ */
+const topSideTwice = (box: { x: number; y: number; width: number; height: number }) => {
+  let others: RawStroke[] = [];
+  return {
+    pair: (rng: Rng): RawStroke[] => {
+      const [top, right, bottom, left, again] = sketchRectangle(rng, box, {
+        strokes: 4,
+        retrace: 0,
+      });
+      others = [right!, bottom!, left!];
+      return [top!, again!];
+    },
+    rest: (): RawStroke[] => others,
+  };
+};
+const ACROSS_PAUSE = topSideTwice({ x: 90, y: 80, width: 150, height: 80 });
+
+/** Where a point of an upright figure lies once the figure is turned about `pivot`. */
+const turnedPoint = (x: number, y: number, pivot: Vec, degrees: number): Vec => {
+  const angle = (degrees * Math.PI) / 180;
+  const dx = x - pivot.x;
+  const dy = y - pivot.y;
+  return {
+    x: pivot.x + dx * Math.cos(angle) - dy * Math.sin(angle),
+    y: pivot.y + dx * Math.sin(angle) + dy * Math.cos(angle),
+  };
 };
 
 export const SCENES: readonly Scene[] = [
@@ -433,7 +482,7 @@ export const SCENES: readonly Scene[] = [
   },
   {
     name: 'late-arrowhead',
-    description: 'An arrowhead added after its line was converted stays in the sketch.',
+    description: 'An arrowhead added after its line was converted makes that link an arrow.',
     passes: [
       [
         shape('a', 'rectangle', 100, 40, 140, 70),
@@ -441,13 +490,16 @@ export const SCENES: readonly Scene[] = [
         link('a', 'b', 'undirected'),
       ],
       [
-        ink((rng) => [
-          trace(rng, [
-            { x: 162, y: 224 },
-            { x: 170, y: 237 },
-            { x: 178, y: 224 },
-          ]),
-        ]),
+        // Drawn by rule, so that the strokes of this scene are the ones recorded for 001.
+        head('a', 'b', 'b', {
+          draw: (rng) => [
+            trace(rng, [
+              { x: 162, y: 224 },
+              { x: 170, y: 237 },
+              { x: 178, y: 224 },
+            ]),
+          ],
+        }),
       ],
     ],
   },
@@ -592,6 +644,337 @@ export const SCENES: readonly Scene[] = [
             }),
           ),
         ),
+      ],
+    ],
+  },
+
+  // --- Feature 002: an arrowhead drawn on a line that was already converted ---
+  {
+    name: 'late-arrowhead-near-end',
+    group: 'late-arrowhead',
+    description: 'A late arrowhead at the end where the line was started turns the link round.',
+    passes: [
+      [
+        shape('a', 'rectangle', 100, 40, 140, 70),
+        shape('b', 'rounded', 100, 250, 140, 70),
+        link('a', 'b', 'undirected'),
+      ],
+      [head('a', 'b', 'a')],
+    ],
+  },
+  {
+    name: 'late-arrowhead-other-end',
+    group: 'late-arrowhead',
+    description: 'A late arrowhead at the tail of an arrow makes it a two-way arrow.',
+    passes: [
+      [
+        shape('a', 'rectangle', 60, 80, 130, 70),
+        shape('b', 'diamond', 340, 70, 130, 90),
+        link('a', 'b'),
+      ],
+      [head('a', 'b', 'a')],
+    ],
+  },
+  {
+    name: 'late-arrowhead-both-ends',
+    group: 'late-arrowhead',
+    description: 'Arrowheads added at both ends of a converted line in one pause: two-way.',
+    passes: [
+      [
+        shape('a', 'circle', 80, 40, 100, 100),
+        shape('b', 'rectangle', 60, 280, 140, 70),
+        link('a', 'b', 'undirected'),
+      ],
+      [head('a', 'b', 'b'), head('a', 'b', 'a')],
+    ],
+  },
+  {
+    name: 'late-arrowhead-second-barb',
+    group: 'late-arrowhead',
+    description: 'An arrow drawn with one barb gets its second barb later: still one arrow.',
+    passes: [
+      [
+        shape('a', 'rectangle', 60, 80, 130, 70),
+        shape('b', 'rectangle', 340, 80, 130, 70),
+        link('a', 'b', 'undirected'),
+        head('a', 'b', 'b', { hand: { drawn: 'first-barb' } }),
+      ],
+      [head('a', 'b', 'b', { hand: { drawn: 'second-barb' } })],
+    ],
+  },
+  {
+    name: 'late-arrowhead-two-barbs',
+    group: 'late-arrowhead',
+    description: 'A late arrowhead drawn as two separate barbs.',
+    passes: [
+      [
+        shape('a', 'rounded', 80, 40, 150, 70),
+        shape('b', 'rounded', 80, 260, 150, 70),
+        link('a', 'b', 'undirected'),
+      ],
+      [head('a', 'b', 'b', { hand: { drawn: 'two' } })],
+    ],
+  },
+  {
+    name: 'late-arrowhead-with-new-node',
+    group: 'late-arrowhead',
+    description: 'In one pause: an arrowhead for an old line, a new node, and an arrow to it.',
+    passes: [
+      [
+        shape('a', 'rectangle', 60, 60, 130, 70),
+        shape('b', 'rectangle', 60, 260, 130, 70),
+        link('a', 'b', 'undirected'),
+      ],
+      [head('a', 'b', 'b'), shape('c', 'diamond', 330, 250, 130, 90), link('b', 'c')],
+    ],
+  },
+  {
+    name: 'late-arrowhead-in-flowchart',
+    group: 'late-arrowhead',
+    description: 'Three nodes joined by plain lines; arrowheads are added to both lines later.',
+    passes: [
+      [
+        shape('a', 'rounded', 180, 30, 140, 60),
+        shape('b', 'diamond', 185, 170, 130, 90),
+        shape('c', 'rectangle', 180, 350, 140, 70),
+      ],
+      [link('a', 'b', 'undirected'), link('b', 'c', 'undirected')],
+      [head('b', 'c', 'c'), head('a', 'b', 'b')],
+    ],
+  },
+  {
+    name: 'late-arrowhead-too-far',
+    group: 'late-arrowhead',
+    description: 'A small V drawn well away from the end of a line is not its arrowhead.',
+    passes: [
+      [
+        shape('a', 'rectangle', 60, 80, 130, 70),
+        shape('b', 'rectangle', 360, 80, 130, 70),
+        link('a', 'b', 'undirected'),
+      ],
+      [head('a', 'b', 'b', { shift: { x: -70, y: 45 }, expected: false })],
+    ],
+  },
+
+  // --- Feature 002, User Story 2: the hexagon, and polygons that are no node shape ---
+  {
+    name: 'hexagon',
+    group: 'polygon',
+    description: 'A hexagon with points to the left and right, as Mermaid draws it.',
+    passes: [[shape('a', 'hexagon', 80, 80, 150, 76)]],
+  },
+  {
+    name: 'hexagon-point-up',
+    group: 'polygon',
+    description: 'A regular hexagon with a point at the top.',
+    passes: [
+      [
+        {
+          ...shape('a', 'hexagon', 80, 60, 120, 120),
+          draw: (rng) =>
+            sketchHexagon(rng, { x: 80, y: 60, width: 120, height: 120 }, { pointUp: true }),
+        },
+      ],
+    ],
+  },
+  {
+    name: 'hexagon-three-strokes',
+    group: 'polygon',
+    description: 'A hexagon drawn in three strokes.',
+    passes: [[shape('a', 'hexagon', 80, 80, 160, 80, { strokes: 3 })]],
+  },
+  {
+    name: 'hexagon-with-arrow',
+    group: 'polygon',
+    description: 'A hexagon with an arrow to a rectangle.',
+    passes: [
+      [
+        shape('a', 'hexagon', 60, 80, 150, 76),
+        shape('b', 'rectangle', 340, 82, 130, 70),
+        link('a', 'b'),
+      ],
+    ],
+  },
+  {
+    name: 'pentagon',
+    group: 'polygon',
+    description: 'A pentagon is no node shape and stays a sketch; it is not a circle.',
+    passes: [[ink((rng) => sketchPolygon(rng, regular(5, 160, 160, 60)))]],
+  },
+  {
+    name: 'heptagon',
+    group: 'polygon',
+    description: 'A heptagon is no node shape and stays a sketch; it is not a circle.',
+    passes: [[ink((rng) => sketchPolygon(rng, regular(7, 160, 160, 62)))]],
+  },
+  {
+    name: 'octagon',
+    group: 'polygon',
+    description: 'An octagon is no node shape and stays a sketch; it is not a circle.',
+    passes: [[ink((rng) => sketchPolygon(rng, regular(8, 160, 160, 64)))]],
+  },
+  {
+    name: 'l-shape',
+    group: 'polygon',
+    description: 'An L has six corners, but it is no hexagon: it stays a sketch.',
+    passes: [
+      [
+        ink((rng) =>
+          closedLoop(rng, [
+            [80, 80],
+            [140, 80],
+            [140, 150],
+            [210, 150],
+            [210, 210],
+            [80, 210],
+          ]),
+        ),
+      ],
+    ],
+  },
+
+  // --- Feature 002, User Story 3: strokes drawn over an outline again ---
+  {
+    name: 'overdrawn-side',
+    group: 'overdrawn',
+    description: 'A rectangle drawn with one stroke per side, and one side gone over again.',
+    passes: [[shape('a', 'rectangle', 80, 80, 150, 80, { strokes: 4, retrace: 1 })]],
+  },
+  {
+    name: 'overdrawn-pair-first',
+    group: 'overdrawn',
+    description: 'A side is drawn twice before the other three sides of the rectangle.',
+    passes: [
+      [
+        {
+          ...shape('a', 'rectangle', 80, 80, 150, 80),
+          draw: (rng) => {
+            const [top, right, bottom, left, again] = sketchRectangle(
+              rng,
+              { x: 80, y: 80, width: 150, height: 80 },
+              { strokes: 4, retrace: 0 },
+            );
+            return [top!, again!, right!, bottom!, left!];
+          },
+        },
+      ],
+    ],
+  },
+  {
+    name: 'overdrawn-across-pause',
+    group: 'overdrawn',
+    description: 'A side is drawn twice, the pen rests, and then the other three sides follow.',
+    passes: [
+      [ink(ACROSS_PAUSE.pair)],
+      [{ ...shape('a', 'rectangle', 90, 80, 150, 80), draw: ACROSS_PAUSE.rest }],
+    ],
+  },
+  {
+    name: 'overdrawn-diamond',
+    group: 'overdrawn',
+    description: 'A diamond drawn with one stroke per side, and one side gone over again.',
+    passes: [[shape('a', 'diamond', 80, 60, 140, 110, { strokes: 4, retrace: 2 })]],
+  },
+  {
+    name: 'overdrawn-half',
+    group: 'overdrawn',
+    description: 'A rounded rectangle drawn as two halves, and one half gone over again.',
+    passes: [[shape('a', 'rounded', 80, 80, 160, 80, { strokes: 2, retrace: 0 })]],
+  },
+  {
+    name: 'overdrawn-with-arrow',
+    group: 'overdrawn',
+    description: 'A rectangle with a side gone over again, and an arrow from it to a circle.',
+    passes: [
+      [
+        shape('a', 'rectangle', 60, 80, 140, 80, { strokes: 4, retrace: 3 }),
+        shape('b', 'circle', 340, 70, 100, 100),
+        link('a', 'b'),
+      ],
+    ],
+  },
+  {
+    name: 'overdrawn-line-inside',
+    group: 'overdrawn',
+    description: 'A line across the inside of a rectangle is not part of it and stays a sketch.',
+    passes: [
+      [
+        shape('a', 'rectangle', 80, 80, 160, 100, { strokes: 4 }),
+        ink((rng) => sketchLine(rng, { x: 96, y: 128 }, { x: 224, y: 134 })),
+      ],
+    ],
+  },
+
+  // --- Feature 002, User Story 4: long shapes drawn at an angle ---
+  // Every long shape here is at least twice as long as wide (spec Assumptions).
+  {
+    name: 'rotated-rectangle-30',
+    group: 'rotation',
+    description: 'A long rectangle drawn at 30 degrees becomes an upright rectangle.',
+    passes: [[shape('a', 'rectangle', 100, 140, 200, 80, { tilt: 30 })]],
+  },
+  {
+    name: 'rotated-rectangle-45',
+    group: 'rotation',
+    description: 'A long rectangle drawn at 45 degrees becomes an upright rectangle.',
+    passes: [[shape('a', 'rectangle', 100, 150, 210, 70, { tilt: 45 })]],
+  },
+  {
+    name: 'rotated-rectangle-60',
+    group: 'rotation',
+    description: 'A long rectangle drawn at 60 degrees becomes an upright rectangle.',
+    passes: [[shape('a', 'rectangle', 100, 140, 200, 80, { tilt: 60, strokes: 2 })]],
+  },
+  {
+    name: 'rotated-ellipse',
+    group: 'rotation',
+    description: 'A long ellipse drawn at an angle becomes a circle node.',
+    passes: [[shape('a', 'circle', 100, 140, 200, 80, { tilt: 40 })]],
+  },
+  {
+    name: 'rotated-rounded',
+    group: 'rotation',
+    description: 'A long rounded rectangle drawn at an angle becomes a rounded node.',
+    passes: [[shape('a', 'rounded', 100, 140, 200, 80, { tilt: -35 })]],
+  },
+  {
+    name: 'rotated-diamond',
+    group: 'rotation',
+    description: 'A long diamond drawn at an angle becomes a diamond node.',
+    passes: [[shape('a', 'diamond', 100, 140, 210, 90, { tilt: 50 })]],
+  },
+  {
+    name: 'rotated-hexagon',
+    group: 'rotation',
+    description: 'A long hexagon drawn at an angle becomes a hexagon node.',
+    passes: [[shape('a', 'hexagon', 100, 140, 200, 80, { tilt: 35 })]],
+  },
+  {
+    name: 'square-on-corner',
+    group: 'rotation',
+    description: 'A square turned onto its corner is a diamond, as it always was.',
+    passes: [
+      [
+        {
+          ...shape('a', 'diamond', 100, 100, 110, 110),
+          draw: (rng) =>
+            sketchRectangle(rng, { x: 100, y: 100, width: 110, height: 110 }, { tilt: 45 }),
+        },
+      ],
+    ],
+  },
+  {
+    name: 'rotated-with-line',
+    group: 'rotation',
+    description: 'A line drawn from the outline of a slanted long rectangle to another node.',
+    passes: [
+      [
+        shape('a', 'rectangle', 60, 120, 200, 80, { tilt: 40 }),
+        shape('b', 'circle', 380, 300, 100, 100),
+        // From 3 px beyond the far end of the bar as it is drawn, to the circle.
+        link('a', 'b', 'directed', {
+          ends: [turnedPoint(263, 160, { x: 160, y: 160 }, 40), { x: 381, y: 322 }],
+        }),
       ],
     ],
   },

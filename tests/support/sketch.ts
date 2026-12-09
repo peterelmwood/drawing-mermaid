@@ -42,6 +42,11 @@ export interface HandOptions {
   start?: number;
   /** Drawing speed in pixels per millisecond. Default 0.5. */
   speed?: number;
+  /**
+   * Go over one stretch of the outline a second time: the stroke with this index (of the
+   * `strokes` the outline is drawn with) is drawn again as one extra stroke, after the others.
+   */
+  retrace?: number;
 }
 
 export type RawStroke = Point[];
@@ -151,6 +156,12 @@ function sketchOutline(
     const to = (total * (i + 1)) / count;
     strokes.push(trace(rng, slice(twoLaps, from, to), options));
   }
+  if (options.retrace !== undefined) {
+    const again = ((options.retrace % count) + count) % count;
+    const from = (total * again) / count;
+    const to = (total * (again + 1)) / count;
+    strokes.push(trace(rng, slice(twoLaps, from, to), options));
+  }
   return strokes;
 }
 
@@ -219,6 +230,65 @@ export function sketchEllipse(rng: Rng, box: Bounds, options: HandOptions = {}):
     ...options,
     start: Math.round(((options.start ?? 0) * outline.length) / 8),
   });
+}
+
+/** A closed outline through the given corners, in order (the first is not repeated at the end). */
+export function sketchPolygon(
+  rng: Rng,
+  corners: readonly Vec[],
+  options: HandOptions = {},
+): RawStroke[] {
+  const xs = corners.map((corner) => corner.x);
+  const ys = corners.map((corner) => corner.y);
+  const box = {
+    x: Math.min(...xs),
+    y: Math.min(...ys),
+    width: Math.max(...xs) - Math.min(...xs),
+    height: Math.max(...ys) - Math.min(...ys),
+  };
+  return sketchOutline(rng, corners, box, options);
+}
+
+export interface HexagonOptions extends HandOptions {
+  /**
+   * How far the four top and bottom corners are set in from the corners of the box. Default:
+   * a quarter of the box's height, and no more than a quarter of its width (Mermaid's hexagon).
+   */
+  inset?: number;
+  /**
+   * Draw a regular hexagon with a point at the top instead: as tall as the box, centered in
+   * it. Default false.
+   */
+  pointUp?: boolean;
+}
+
+/** The six corners of the hexagon that `sketchHexagon` draws, clockwise. */
+export function hexagonCorners(box: Bounds, options: HexagonOptions = {}): Vec[] {
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  if (options.pointUp === true) {
+    const radius = box.height / 2;
+    return Array.from({ length: 6 }, (_, i) => {
+      const angle = ((-90 + 60 * i) * Math.PI) / 180;
+      return { x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) };
+    });
+  }
+  const inset = options.inset ?? Math.min(box.height / 4, box.width / 4);
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
+  return [
+    { x: box.x + inset, y: box.y },
+    { x: right - inset, y: box.y },
+    { x: right, y: cy },
+    { x: right - inset, y: bottom },
+    { x: box.x + inset, y: bottom },
+    { x: box.x, y: cy },
+  ];
+}
+
+/** A hexagon with points to the left and right that fills the box (or see `pointUp`). */
+export function sketchHexagon(rng: Rng, box: Bounds, options: HexagonOptions = {}): RawStroke[] {
+  return sketchOutline(rng, hexagonCorners(box, options), box, options);
 }
 
 export interface LineOptions extends HandOptions {
@@ -296,6 +366,39 @@ export function sketchArrow(rng: Rng, from: Vec, to: Vec, options: ArrowOptions 
     }
   }
   return strokes;
+}
+
+export interface HeadOptions extends HandOptions {
+  /**
+   * What is drawn: `v` is one stroke shaped like a V, `two` is two strokes, one per barb,
+   * and `first-barb` and `second-barb` are one barb only. Default `v`.
+   */
+  drawn?: 'v' | 'two' | 'first-barb' | 'second-barb';
+  /** Length of each barb, in pixels. Default 16. */
+  headSize?: number;
+}
+
+/**
+ * An arrowhead on its own: at `tip`, on a line that comes from `towards`. This is what a
+ * person adds to a line that is already there.
+ */
+export function sketchHead(
+  rng: Rng,
+  tip: Vec,
+  towards: Vec,
+  options: HeadOptions = {},
+): RawStroke[] {
+  const [a, b] = barbs(tip, towards, options.headSize ?? 16);
+  switch (options.drawn ?? 'v') {
+    case 'v':
+      return [trace(rng, [a, tip, b], options)];
+    case 'two':
+      return [trace(rng, [tip, a], options), trace(rng, [tip, b], options)];
+    case 'first-barb':
+      return [trace(rng, [tip, a], options)];
+    case 'second-barb':
+      return [trace(rng, [tip, b], options)];
+  }
 }
 
 /** An open zigzag that is neither a shape nor a connection. */

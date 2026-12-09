@@ -69,7 +69,8 @@ export function turnAngle(a: Vec, b: Vec, c: Vec): number {
   return (Math.acos(Math.min(1, Math.max(-1, cosine))) * 180) / Math.PI;
 }
 
-function distanceToSegment(p: Vec, a: Vec, b: Vec): number {
+/** Distance from a point to the nearest place on the straight line from `a` to `b`. */
+export function distanceToSegment(p: Vec, a: Vec, b: Vec): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lengthSquared = dx * dx + dy * dy;

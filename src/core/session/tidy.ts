@@ -2,6 +2,15 @@ import { center, type Bounds, type Vec } from '../geometry';
 import type { Connection, DiagramDocument, NodeShape } from '../model';
 
 /**
+ * How far the top and bottom corners of the tidy hexagon are set in from the corners of its
+ * box: a quarter of the box's height, and no more than a quarter of its width. This is how
+ * Mermaid draws its hexagon (specs/002-recognition-gaps/contracts/ui-contract.md).
+ */
+export function hexagonInset(bounds: Bounds): number {
+  return Math.min(bounds.height / 4, bounds.width / 4);
+}
+
+/**
  * Whether a point lies inside a node's tidy shape. A rounded rectangle is treated as its box:
  * the difference is a few pixels at the corners.
  */
@@ -14,6 +23,9 @@ export function insideShape(shape: NodeShape, bounds: Bounds, point: Vec): boole
       return u + v <= 1;
     case 'circle':
       return u * u + v * v <= 1;
+    case 'hexagon':
+      // Full width at mid-height, narrowing by the inset towards the top and the bottom.
+      return v <= 1 && u + (hexagonInset(bounds) / (bounds.width / 2)) * v <= 1;
     case 'rectangle':
     case 'rounded':
       return u <= 1 && v <= 1;

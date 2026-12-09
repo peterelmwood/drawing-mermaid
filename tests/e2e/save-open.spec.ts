@@ -74,7 +74,7 @@ test('saving produces a file with the strokes, the Mermaid text and what was con
     history: { undo: unknown[] };
   };
   expect(file.format).toBe('drawing-mermaid');
-  expect(file.version).toBe(1);
+  expect(file.version).toBe(2);
   expect(file.mermaid).toBe(DIAGRAM.join('\n'));
   // Every stroke is there, converted or not, and each element names the strokes it came from.
   expect(file.document.strokes.map((stroke) => stroke.id)).toEqual(['s1', 's2', 's3', 's4']);
@@ -230,7 +230,7 @@ test.describe('a file that cannot be opened', () => {
     ],
     [
       'made by a newer version',
-      (saved) => JSON.stringify({ ...(JSON.parse(saved) as object), version: 2 }),
+      (saved) => JSON.stringify({ ...(JSON.parse(saved) as object), version: 3 }),
       'This file was made by a newer version of drawing-mermaid. Update the app to open it.',
     ],
     [

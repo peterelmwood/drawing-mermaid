@@ -69,11 +69,81 @@ export const MAX_WINDING_TURNS = 1.25;
 export const MAX_TILT_DEGREES = 15;
 /** The long axis is trusted to give the tilt when its variance is this many times the short one's. */
 export const TILT_MIN_VARIANCE_RATIO = 1.2;
+/**
+ * A shape is long when the variance along its long axis is at least this many times the short
+ * one's: a rectangle about one and a half times as long as wide. A long shape shows which way
+ * it is turned, so its tilt is used whatever its size (002 research R14).
+ */
+export const LONG_SHAPE_MIN_VARIANCE_RATIO = 1.8;
+/**
+ * A long axis within this many degrees of 45 counts as equally near to horizontal and
+ * vertical, and the shape is then laid horizontally (002 FR-069). The long axis of an outline
+ * drawn at 45 degrees exactly is measured a few hundredths of a degree off.
+ */
+export const EVEN_SLANT_TOLERANCE_DEGREES = 0.1;
 /** Otherwise the directions of the edges give the tilt, when they agree at least this strongly (0 to 1). */
 export const TILT_MIN_EDGE_AGREEMENT = 0.5;
 
 /** The fit is tried at the estimated tilt and at these offsets from it, in this order. */
 export const TILT_OFFSETS_DEGREES: readonly number[] = [0, -1.5, 1.5, -3, 3];
+
+// --- Polygons: hexagons accepted, other polygons refused (002 research R12) ---
+
+/** How many evenly spaced points around an outline the polygon reading looks at. */
+export const POLYGON_SAMPLES = 128;
+/** An overshoot past the start of an outline is looked for in this last share of its points. */
+export const POLYGON_OVERSHOOT_TAIL = 0.2;
+/** Corners are found by simplifying the outline with this share of its box's shorter side as tolerance ... */
+export const POLYGON_CORNER_TOLERANCE_RATIO = 0.09;
+/** ... and never less than this many pixels. */
+export const POLYGON_CORNER_TOLERANCE_PX = 4;
+/** Corners nearer to each other than this share of the box's shorter side are one corner ... */
+export const POLYGON_MERGE_RATIO = 0.14;
+/** ... and so are corners nearer than this many pixels. */
+export const POLYGON_MERGE_PX = 8;
+/** A corner at which the outline turns by less than this many degrees is no corner. */
+export const POLYGON_MIN_CORNER_TURN_DEGREES = 28;
+/** A side is refitted through its points that are further than this share of it from both corners. */
+export const POLYGON_REFIT_MARGIN = 0.12;
+/** Two refitted sides give a corner where they cross when the sine of the angle between them is at least this. */
+export const POLYGON_MIN_SIDE_CROSSING = 0.2;
+/** The middle of a side, for telling a bow from a wobble, runs from this share of it ... */
+export const ROUNDNESS_MIDDLE_FROM = 0.25;
+/** ... to this share. */
+export const ROUNDNESS_MIDDLE_TO = 0.75;
+/** A side says nothing about bowing with fewer points than this in its middle or outside it. */
+export const ROUNDNESS_MIN_POINTS = 2;
+
+/**
+ * An outline is straight-sided when its sides bow by at most this share of its mean radius on
+ * average. A circle drawn by hand measures 0.017 or more, a polygon mostly 0.01 or less ...
+ */
+export const STRAIGHT_MAX_ROUNDNESS = 0.014;
+/** ... no side bows by more than this share of its own length ... */
+export const STRAIGHT_MAX_SIDE_ROUNDNESS = 0.06;
+/**
+ * ... and no other side by more than this share. One side may bow under a hand; the arcs of
+ * a rounded rectangle's corners are four sides that bow by 0.04 to 0.06 each ...
+ */
+export const STRAIGHT_MAX_NEXT_SIDE_ROUNDNESS = 0.03;
+/** ... the outline is on average within this share of its mean radius from the corner polygon ... */
+export const STRAIGHT_MAX_RESIDUAL = 0.04;
+/** ... and its shortest side is at least this share of its mean side. */
+export const STRAIGHT_MIN_SIDE_RATIO = 0.35;
+
+/** A hexagon has six corners, at each of which the outline turns by at least this many degrees. */
+export const HEXAGON_CORNERS = 6;
+export const HEXAGON_MIN_TURN_DEGREES = 30;
+/** A polygon is refused as "no known shape" from this many corners on ... */
+export const REFUSED_POLYGON_MIN_CORNERS = 5;
+/**
+ * ... when its smallest turn is at least this share of the turn its corners would have if they
+ * all turned alike (a full turn divided among them), which a corner found by mistake on a
+ * wobbling side or on a curve is not ...
+ */
+export const REFUSED_POLYGON_MIN_TURN_SHARE = 0.7;
+/** ... and when its corner polygon misses the outline by less than this share of what the exponent fit misses it by. */
+export const POLYGON_WINS_RATIO = 0.75;
 
 // --- Outlines made of several strokes (research R3) ---
 
@@ -85,6 +155,16 @@ export const JOIN_TOLERANCE_RATIO = 0.15;
 export const MAX_OUTLINE_STROKES = 8;
 /** The most joins tried when looking for an outline that starts at one stroke. */
 export const MAX_CHAIN_STEPS = 64;
+
+// Strokes drawn over an outline again (002 research R13).
+
+/**
+ * A stroke runs along an outline when no place on it is further from the outline than this
+ * many pixels: the fixed part of the tolerance for joining stroke ends.
+ */
+export const RETRACE_TOLERANCE_PX = JOIN_TOLERANCE_PX;
+/** The stroke is tested at places no further apart than this many pixels along it. */
+export const RETRACE_STEP_PX = 4;
 
 // --- Connections and arrowheads (research R4) ---
 

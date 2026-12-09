@@ -29,7 +29,11 @@ function count(amount: number, singular: string): string {
   return `${amount} ${singular}${amount === 1 ? '' : 's'}`;
 }
 
-/** What a conversion produced, for example "Converted 2 shapes and 1 connection." */
+/**
+ * What a conversion produced, for example "Converted 2 shapes and 1 connection." A connection
+ * that gained an arrowhead was not created by this conversion, so it is counted on its own:
+ * "Converted 1 shape and updated 1 connection.", or "Updated 1 connection." when that is all.
+ */
 export function describeConversion(command: ConvertCommand): string {
   const parts: string[] = [];
   if (command.nodes.length > 0) {
@@ -38,7 +42,16 @@ export function describeConversion(command: ConvertCommand): string {
   if (command.connections.length > 0) {
     parts.push(count(command.connections.length, 'connection'));
   }
-  return `Converted ${parts.join(' and ')}.`;
+  if (command.amendments.length === 0) {
+    return `Converted ${parts.join(' and ')}.`;
+  }
+  const connections = count(command.amendments.length, 'connection');
+  if (parts.length === 0) {
+    return `Updated ${connections}.`;
+  }
+  // With two things converted, a comma keeps "and updated" apart from the "and" before it.
+  const comma = parts.length > 1 ? ',' : '';
+  return `Converted ${parts.join(' and ')}${comma} and updated ${connections}.`;
 }
 
 function nameOf(command: Command): string {

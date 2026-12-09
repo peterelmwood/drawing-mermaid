@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { emptyState, undo, type EditState } from '../../../src/core/model';
 import { serialize } from '../../../src/core/persistence';
 import { savedResultSchema } from '../../../src/core/persistence/schema';
-import { performAll, pts, sampleState, stroke, unwrap } from '../../support/builders';
+import { savedResultSchemaV1 } from '../../../src/core/persistence/schema';
+import {
+  performAll,
+  pts,
+  sampleAmendment,
+  sampleState,
+  stroke,
+  unwrap,
+} from '../../support/builders';
 
 type Key = string | number;
 type Path = readonly Key[];
@@ -73,16 +81,23 @@ function ofAnotherType(value: unknown): unknown {
 const line = pts([0, 0], [10, 0], [10, 10]);
 
 /**
- * `sampleState()` after labels were set and cleared and one stroke was drawn and undone, so
- * that every part of the format is present: all three command kinds, labels that are text and
- * labels that are null, and something to redo.
+ * `sampleState()` after labels were set and cleared, a late arrowhead joined the connection,
+ * and one stroke was drawn and undone, so that every part of the format is present: all three
+ * command kinds, a conversion that amends a connection, labels that are text and labels that
+ * are null, and something to redo.
  */
 function fullState(): EditState {
+  const amendment = sampleAmendment();
+  const { before, after } = amendment.amendments[0]!;
   const edited = performAll(sampleState(), [
     { kind: 'setLabel', elementId: 'n1', before: null, after: 'Start' },
     { kind: 'setLabel', elementId: 'e1', before: null, after: 'yes' },
     { kind: 'setLabel', elementId: 'n2', before: null, after: 'Stop' },
     { kind: 'setLabel', elementId: 'n2', before: 'Stop', after: null },
+    {
+      ...amendment,
+      amendments: [{ before: { ...before, label: 'yes' }, after: { ...after, label: 'yes' } }],
+    },
     { kind: 'addStroke', stroke: stroke(6, line) },
   ]);
   return unwrap(undo(edited));
@@ -114,6 +129,7 @@ describe('savedResultSchema', () => {
     }
     expect(state.history.redo.map((command) => command.kind)).toEqual([
       'addStroke',
+      'convert',
       'setLabel',
       'setLabel',
       'setLabel',
@@ -144,6 +160,9 @@ describe('savedResultSchema', () => {
       expect(valueAt(full, ['history', 'undo', 5, 'kind'])).toBe('convert');
       expect(valueAt(full, ['history', 'undo', 5, 'connections'])).toHaveLength(1);
       expect(valueAt(full, ['history', 'undo', 7, 'kind'])).toBe('setLabel');
+      expect(valueAt(full, ['history', 'undo', 11, 'kind'])).toBe('convert');
+      expect(valueAt(full, ['history', 'undo', 11, 'amendments'])).toHaveLength(1);
+      expect(valueAt(full, ['document', 'conversions', 2, 'amendedConnectionIds'])).toEqual(['e1']);
       expect(valueAt(full, ['history', 'redo', 0, 'kind'])).toBe('addStroke');
     });
 
@@ -169,6 +188,13 @@ describe('savedResultSchema', () => {
       ['a connection of a convert command', ['history', 'undo', 5, 'connections', 0]],
       ['a path position in a convert command', ['history', 'undo', 5, 'connections', 0, 'path', 0]],
       ['a setLabel command', ['history', 'undo', 7]],
+      ['an amendment of a convert command', ['history', 'undo', 11, 'amendments', 0]],
+      ['the connection before an amendment', ['history', 'undo', 11, 'amendments', 0, 'before']],
+      ['the connection after an amendment', ['history', 'undo', 11, 'amendments', 0, 'after']],
+      [
+        'a path position in an amendment',
+        ['history', 'undo', 11, 'amendments', 0, 'after', 'path', 0],
+      ],
       ['a command waiting to be redone', ['history', 'redo', 0]],
     ])('refuses an unknown field in %s', (_name, path) => {
       const file = damaged(full, path, (target) => {
@@ -209,6 +235,11 @@ describe('savedResultSchema', () => {
           'document.connections.0.path.1.y',
           'document.connections.0.strokeIds.1',
           'document.conversions.1.connectionIds.0',
+          'document.conversions.1.amendedConnectionIds',
+          'document.conversions.2.amendedConnectionIds.0',
+          'history.undo.2.amendments',
+          'history.undo.11.amendments.0.before.direction',
+          'history.undo.11.amendments.0.after.strokeIds.2',
           'document.nextIds.conversion',
           'history.undo.0.stroke.points.0.x',
           'history.undo.2.nodes.1.shape',
@@ -240,10 +271,20 @@ describe('savedResultSchema', () => {
         .map((path) => path.at(-1));
       expect([...new Set(acceptsNull)].sort()).toEqual([...NULLABLE].sort());
     });
+
+    it('is never null where it is a connection: the before and after of an amendment', () => {
+      for (const side of ['before', 'after']) {
+        const path = ['history', 'undo', 11, 'amendments', 0, side];
+        expect(problems(withValue(full, path, null))).toEqual([`${path.join('.')}: invalid_type`]);
+      }
+    });
   });
 
   describe('labels and Mermaid text', () => {
-    const paths = valuePaths(full).filter((path) => NULLABLE.includes(String(path.at(-1))));
+    // The `before` and `after` of an amendment are connections, not labels.
+    const paths = valuePaths(full).filter(
+      (path) => NULLABLE.includes(String(path.at(-1))) && path.at(-3) !== 'amendments',
+    );
 
     it('are found in the document, in commands, and at the top level', () => {
       expect(paths.map((path) => path.join('.'))).toEqual(
@@ -275,7 +316,7 @@ describe('savedResultSchema', () => {
       },
     );
 
-    it.each([0, 2, 1.5, -1])('refuses the version %j', (version) => {
+    it.each([0, 1, 3, 1.5, -1])('refuses the version %j', (version) => {
       expect(problems(withValue(full, ['version'], version))).toEqual(['version: invalid_value']);
     });
   });
@@ -286,12 +327,15 @@ describe('savedResultSchema', () => {
     const linkDirection = ['document', 'connections', 0, 'direction'];
     const commandDirection = ['history', 'undo', 5, 'connections', 0, 'direction'];
 
-    it.each(['rectangle', 'rounded', 'diamond', 'circle'])('accepts the shape %s', (shape) => {
-      expect(problems(withValue(full, nodeShape, shape))).toEqual([]);
-      expect(problems(withValue(full, commandShape, shape))).toEqual([]);
-    });
+    it.each(['rectangle', 'rounded', 'diamond', 'circle', 'hexagon'])(
+      'accepts the shape %s',
+      (shape) => {
+        expect(problems(withValue(full, nodeShape, shape))).toEqual([]);
+        expect(problems(withValue(full, commandShape, shape))).toEqual([]);
+      },
+    );
 
-    it.each(['hexagon', 'Rectangle', 'rectangle ', ''])('refuses the shape %j', (shape) => {
+    it.each(['star', 'Hexagon', 'Rectangle', 'rectangle ', ''])('refuses the shape %j', (shape) => {
       expect(problems(withValue(full, nodeShape, shape))).toEqual([
         'document.nodes.0.shape: invalid_value',
       ]);
@@ -384,6 +428,75 @@ describe('savedResultSchema', () => {
         expect(problems(withValue(full, path, Number.MAX_SAFE_INTEGER + 1))).toEqual([
           `${path.join('.')}: too_big`,
         ]);
+      }
+    });
+  });
+
+  describe('version 1', () => {
+    /** A file as the first version of the app wrote it: the sample drawing without the 002 fields. */
+    function version1(): unknown {
+      const strip = (value: unknown): unknown => {
+        if (Array.isArray(value)) {
+          return value.map(strip);
+        }
+        if (typeof value !== 'object' || value === null) {
+          return value;
+        }
+        const entries = Object.entries(value).filter(
+          ([key]) => key !== 'amendedConnectionIds' && key !== 'amendments',
+        );
+        return Object.fromEntries(entries.map(([key, child]) => [key, strip(child)]));
+      };
+      return { ...(strip(fileOf(sampleState())) as Container), version: 1 };
+    }
+
+    const issues = (file: unknown): string[] => {
+      const result = savedResultSchemaV1.safeParse(file);
+      return result.success
+        ? []
+        : result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.code}`);
+    };
+
+    it('has its own schema, which accepts what version 1 wrote', () => {
+      expect(issues(version1())).toEqual([]);
+      expect(savedResultSchemaV1.parse(version1())).toStrictEqual(version1());
+    });
+
+    it('is not accepted by the schema of version 2, nor version 2 by it', () => {
+      expect(problems(version1())).toContain('version: invalid_value');
+      expect(issues(fileOf(sampleState()))).toContain('version: invalid_value');
+    });
+
+    it('never had a hexagon', () => {
+      const path = ['document', 'nodes', 0, 'shape'];
+      expect(issues(withValue(version1(), path, 'hexagon'))).toEqual([
+        'document.nodes.0.shape: invalid_value',
+      ]);
+      expect(
+        issues(withValue(version1(), ['history', 'undo', 2, 'nodes', 0, 'shape'], 'hexagon')),
+      ).toEqual(['history.undo.2.nodes.0.shape: invalid_value']);
+      for (const shape of ['rectangle', 'rounded', 'diamond', 'circle']) {
+        expect(issues(withValue(version1(), path, shape))).toEqual([]);
+      }
+    });
+
+    it('never had amended connections or amendments', () => {
+      expect(
+        issues(withValue(version1(), ['document', 'conversions', 0, 'amendedConnectionIds'], [])),
+      ).toEqual(['document.conversions.0: unrecognized_keys']);
+      expect(
+        issues(
+          withValue(version1(), ['history', 'undo', 2, 'conversion', 'amendedConnectionIds'], []),
+        ),
+      ).toEqual(['history.undo.2.conversion: unrecognized_keys']);
+      expect(issues(withValue(version1(), ['history', 'undo', 2, 'amendments'], []))).toEqual([
+        'history.undo.2: unrecognized_keys',
+      ]);
+    });
+
+    it('still requires every field version 1 had', () => {
+      for (const path of valuePaths(version1())) {
+        expect(issues(withoutField(version1(), path)), path.join('.')).not.toEqual([]);
       }
     });
   });

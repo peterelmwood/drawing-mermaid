@@ -7,7 +7,7 @@ import { generateMermaid } from '../../src/core/mermaid';
 import { redo, undo, type EditState } from '../../src/core/model';
 import { parseSavedResult, serialize } from '../../src/core/persistence';
 import { runSteps, session, steps } from '../support/arbitraries';
-import { unwrap } from '../support/builders';
+import { sampleState, unwrap } from '../support/builders';
 
 function reopen(state: EditState): EditState {
   const result = parseSavedResult(serialize(state));
@@ -22,6 +22,23 @@ describe('saving and reopening', () => {
     fc.assert(
       fc.property(session(), (state) => {
         expect(reopen(state)).toEqual(state);
+      }),
+    );
+  });
+
+  it('gives back a session in which late arrowheads amended connections, step for step', () => {
+    // From two nodes and their connection, so that most sessions amend it (002 FR-073).
+    fc.assert(
+      fc.property(steps(), (chosen) => {
+        const state = runSteps(chosen, sampleState());
+        let original = state;
+        let reopened = reopen(state);
+        expect(reopened).toEqual(original);
+        while (original.history.undo.length > 0) {
+          original = unwrap(undo(original));
+          reopened = unwrap(undo(reopened));
+          expect(reopened).toEqual(original);
+        }
       }),
     );
   });

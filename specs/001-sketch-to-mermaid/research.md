@@ -41,8 +41,8 @@ All band edges and thresholds are named constants in one module (`src/core/recog
 
 **Limitations, recorded as assumptions**:
 
-- Shapes are expected to be roughly axis-aligned (within 15 degrees). A square rotated by 45 degrees is, by definition here, a diamond.
-- Only the four shapes exist. A closed outline of another kind is not refused for being unknown: a hexagon or an octagon lies close to an ellipse and is read as a circle.
+- Shapes are expected to be roughly axis-aligned (within 15 degrees). A square rotated by 45 degrees is, by definition here, a diamond. Feature 002 lifted this for shapes clearly longer than wide: see [R14 of the research for feature 002](../002-recognition-gaps/research.md).
+- Only the four shapes exist. A closed outline of another kind is not refused for being unknown: a hexagon or an octagon lies close to an ellipse and is read as a circle. Feature 002 closed this: a hexagon is a node shape and other polygons are refused, see [R12 of the research for feature 002](../002-recognition-gaps/research.md).
 
 ## R3. Assembling outlines from several strokes
 
@@ -54,7 +54,9 @@ Strokes are processed in the order they were drawn, and ties are broken by strok
 
 **Alternatives considered**: clustering by bounding-box overlap (merges unrelated nearby strokes); requiring single-stroke shapes (fails FR-011).
 
-**Known limitation**: a chain that closes is tried as a shape only once. Two strokes drawn over each other (a side gone over twice) can close on each other, fail the fit, and then no longer be tried together with the strokes that would have completed the shape. Those strokes stay in the sketch; nothing wrong is converted.
+**Closed by feature 002**: see [R13 of the research for feature 002](../002-recognition-gaps/research.md), which keeps only chains that are shapes and takes the extra stroke into the node.
+
+**Known limitation** (of the first version): a chain that closes is tried as a shape only once. Two strokes drawn over each other (a side gone over twice) can close on each other, fail the fit, and then no longer be tried together with the strokes that would have completed the shape. Those strokes stay in the sketch; nothing wrong is converted.
 
 ## R4. Connections and arrowheads
 
@@ -70,7 +72,9 @@ Strokes are processed in the order they were drawn, and ties are broken by strok
 
 **Alternatives considered**: requiring straight lines (rejects natural curved arrows); snapping loose ends to the nearest node at any distance (invents connections the user did not draw, against Principle I).
 
-**Known limitation, recorded in the spec's edge cases**: an arrowhead drawn after its line was already converted does not change that connection; the head stays in the sketch.
+**Closed by feature 002**: see [R11 of the research for feature 002](../002-recognition-gaps/research.md), which lets a late arrowhead join the existing connection.
+
+**Known limitation of the first version, recorded in the spec's edge cases**: an arrowhead drawn after its line was already converted does not change that connection; the head stays in the sketch.
 
 ## R5. Document model and undo history
 

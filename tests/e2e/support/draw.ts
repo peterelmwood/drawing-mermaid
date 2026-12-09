@@ -11,11 +11,15 @@ import {
   sketchArrow,
   sketchDiamond,
   sketchEllipse,
+  sketchHead,
+  sketchHexagon,
   sketchLine,
+  sketchPolygon,
   sketchRectangle,
   sketchRounded,
   sketchScribble,
   type ArrowOptions,
+  type HandOptions,
   type RawStroke,
 } from '../../support/sketch';
 
@@ -30,15 +34,35 @@ export const box = (x: number, y: number, width: number, height: number): Bounds
   height,
 });
 
-export const rectangle = (bounds: Bounds, strokes = 1): RawStroke[] =>
-  sketchRectangle(rng, bounds, { ...HAND, strokes });
+/**
+ * A rectangle. `more` can turn it about its middle (`tilt`, in degrees) or have one of its
+ * strokes drawn a second time (`retrace`).
+ */
+export const rectangle = (bounds: Bounds, strokes = 1, more: HandOptions = {}): RawStroke[] =>
+  sketchRectangle(rng, bounds, { ...HAND, strokes, ...more });
 export const ellipse = (bounds: Bounds): RawStroke[] => sketchEllipse(rng, bounds, HAND);
 export const diamond = (bounds: Bounds): RawStroke[] => sketchDiamond(rng, bounds, HAND);
 export const rounded = (bounds: Bounds): RawStroke[] =>
   sketchRounded(rng, bounds, Math.min(bounds.width, bounds.height) / 4, { ...HAND, spacing: 6 });
+/** A hexagon with points to the left and right that fills the box. */
+export const hexagon = (bounds: Bounds, strokes = 1): RawStroke[] =>
+  sketchHexagon(rng, bounds, { ...HAND, strokes });
+/** A regular polygon with a corner at the top, in one stroke. */
+export const polygon = (sides: number, center: Vec, radius: number): RawStroke[] =>
+  sketchPolygon(
+    rng,
+    Array.from({ length: sides }, (_, i) => {
+      const angle = -Math.PI / 2 + (2 * Math.PI * i) / sides;
+      return { x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) };
+    }),
+    HAND,
+  );
 export const line = (from: Vec, to: Vec): RawStroke[] => sketchLine(rng, from, to, HAND);
 export const arrow = (from: Vec, to: Vec, options: ArrowOptions = {}): RawStroke[] =>
   sketchArrow(rng, from, to, { ...HAND, spacing: 6, ...options });
+/** An arrowhead on its own: a V with its point at `tip`, on a line that comes from `towards`. */
+export const arrowhead = (tip: Vec, towards: Vec): RawStroke[] =>
+  sketchHead(rng, tip, towards, { ...HAND, spacing: 6 });
 export const scribble = (center: Vec, size = 60): RawStroke[] =>
   sketchScribble(rng, center, size, HAND);
 

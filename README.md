@@ -4,24 +4,30 @@ Turn hand- or mouse-drawn diagrams into [Mermaid](https://mermaid.js.org/) diagr
 
 You sketch boxes, arrows and labels; the tool recognizes what you drew and keeps an equivalent Mermaid definition up to date beside it. The sketch is the input, and clean, versionable, text-based Mermaid is the output.
 
-> **Status: first version built.** The baseline converter described in [`specs/001-sketch-to-mermaid`](specs/001-sketch-to-mermaid/spec.md) is implemented: draw a flowchart, pause, and get Mermaid text and a preview. It runs entirely in the browser; nothing you draw leaves your device.
+> **Status: second version built.** The baseline converter described in [`specs/001-sketch-to-mermaid`](specs/001-sketch-to-mermaid/spec.md) is implemented: draw a flowchart, pause, and get Mermaid text and a preview. [`specs/002-recognition-gaps`](specs/002-recognition-gaps/spec.md) closed four gaps in what it recognizes: arrowheads added later, sides drawn twice, hexagons, and long shapes drawn at an angle. It runs entirely in the browser; nothing you draw leaves your device.
 
 ## What it does
 
-| You draw                                                      | You get                                      |
-| ------------------------------------------------------------- | -------------------------------------------- |
-| A closed shape: rectangle, rounded rectangle, diamond, circle | A flowchart node of that shape               |
-| A line between two shapes                                     | A link between those nodes                   |
-| A line with an arrowhead at one end, or at both               | A directed, or two-way, link                 |
-| Anything the app is not sure about                            | Nothing: it stays as ink, and is not guessed |
+| You draw                                                               | You get                                                          |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| A closed shape: rectangle, rounded rectangle, diamond, circle, hexagon | A flowchart node of that shape                                   |
+| A long shape at any angle                                              | The same node, upright (Mermaid has no rotated nodes)            |
+| A side of a shape drawn twice                                          | The shape all the same, with the extra stroke as part of it      |
+| A line between two shapes                                              | A link between those nodes                                       |
+| A line with an arrowhead at one end, or at both                        | A directed, or two-way, link                                     |
+| An arrowhead on a link that is already converted                       | That link gains the direction, as a step of its own that undoes  |
+| A pentagon, an octagon, a triangle, a star                             | Nothing: these are no flowchart shapes, and are not made circles |
+| Anything the app is not sure about                                     | Nothing: it stays as ink, and is not guessed                     |
 
-For example, a box, a diamond below it and an arrow from one to the other become:
+For example, a box, a diamond below it, a hexagon below that, an arrow from the box to the diamond, and a plain line from the diamond to the hexagon that gets its arrowhead a moment later, become:
 
 ```mermaid
 flowchart TD
     n1["Node 1"]
     n2{"Node 2"}
+    n3{{"Node 3"}}
     n1 --> n2
+    n2 --> n3
 ```
 
 - **Conversion is automatic.** It happens when you stop drawing for a moment (1.5 seconds by default; you can set 0.5 to 10), never in the middle of a stroke.
@@ -30,7 +36,7 @@ flowchart TD
 - **Results can be saved and reopened.** A saved file keeps every stroke, the Mermaid text, which strokes became which element, and the undo history. The format is described in [docs/file-format.md](docs/file-format.md).
 - **Mermaid text can be copied** with one button, and is always text that Mermaid accepts.
 
-Known limits of this version: flowcharts only; shapes should be roughly upright; a closed outline that is none of the four shapes (a hexagon, say) is read as the nearest of them, usually a circle; an arrowhead added after its line was converted is not picked up.
+Known limits of this version: flowcharts only; a shape that is about as wide as it is high should be roughly upright (a square on its corner is a diamond), while a shape clearly longer than wide can be drawn at any angle; a very wobbly polygon can still be read as a circle; a line drawn to a slanted shape in the same pause is linked correctly, but on the canvas its tidy line keeps the end that was drawn, which may not meet the upright node.
 
 ## Use it online
 

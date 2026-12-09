@@ -6,7 +6,7 @@ import {
   type DiagramDocument,
   type DiagramNode,
 } from '../../core/model';
-import { tidyPath } from '../../core/session';
+import { hexagonInset, tidyPath } from '../../core/session';
 import { pathMidpoint } from './layout';
 
 /**
@@ -152,6 +152,17 @@ function traceNode(context: DrawingContext, node: DiagramNode): void {
     case 'circle':
       context.ellipse(middle.x, middle.y, width / 2, height / 2, 0, 0, 2 * Math.PI);
       break;
+    case 'hexagon': {
+      const inset = hexagonInset(node.bounds);
+      context.moveTo(x + inset, y);
+      context.lineTo(x + width - inset, y);
+      context.lineTo(x + width, middle.y);
+      context.lineTo(x + width - inset, y + height);
+      context.lineTo(x + inset, y + height);
+      context.lineTo(x, middle.y);
+      context.closePath();
+      break;
+    }
   }
 }
 
@@ -163,6 +174,9 @@ function labelRoom(node: DiagramNode): number {
       return width / 2;
     case 'circle':
       return width * 0.75;
+    case 'hexagon':
+      // The width between the slanted sides.
+      return width - 2 * hexagonInset(node.bounds);
     case 'rectangle':
     case 'rounded':
       return width - 2 * LABEL_PADDING;

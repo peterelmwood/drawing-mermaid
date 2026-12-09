@@ -9,6 +9,8 @@ import {
   createRng,
   sketchDiamond,
   sketchEllipse,
+  sketchHead,
+  sketchHexagon,
   sketchLine,
   sketchRectangle,
   sketchRounded,
@@ -34,17 +36,26 @@ const COLUMNS = 10;
 /** A steady hand, so that the fixture is recognized the same way every time. */
 const HAND = { jitter: 0.3 };
 
-function shapeAt(rng: Rng, index: number, x: number, y: number, w: number, h: number): RawStroke[] {
+function shapeAt(
+  rng: Rng,
+  index: number,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  tilt = 0,
+): RawStroke[] {
   const box = { x, y, width: w, height: h };
+  const hand = { ...HAND, tilt };
   switch (index % 4) {
     case 0:
-      return sketchRectangle(rng, box, HAND);
+      return sketchRectangle(rng, box, hand);
     case 1:
-      return sketchEllipse(rng, box, HAND);
+      return sketchEllipse(rng, box, hand);
     case 2:
-      return sketchDiamond(rng, box, HAND);
+      return sketchDiamond(rng, box, hand);
     default:
-      return sketchRounded(rng, box, Math.min(w, h) / 4, HAND);
+      return sketchRounded(rng, box, Math.min(w, h) / 4, hand);
   }
 }
 
@@ -152,6 +163,54 @@ export function largeDrawing(options: LargeDrawingOptions): EditState {
 }
 
 /**
+ * `count` pairs of strokes drawn over each other: a side of a shape gone over twice, with the
+ * rest of the shape never drawn (002 research R13). Each pair returns to where it began, so
+ * every pass finds it as a closed chain, and it is no shape. The pairs lie below everything
+ * else in the large drawing and apart from each other.
+ */
+export function overdrawnPairs(count: number, scale = 1): RawStroke[] {
+  const rng = createRng(20261209);
+  const strokes: RawStroke[] = [];
+  for (let index = 0; index < count; index++) {
+    const x = (40 + (index % COLUMNS) * 150) * scale;
+    const y = (1900 + Math.floor(index / COLUMNS) * 60) * scale;
+    const end = { x: x + 100 * scale, y };
+    strokes.push(
+      ...sketchLine(rng, { x, y }, end, HAND),
+      ...sketchLine(
+        rng,
+        { x: x + scale, y: y + 3 * scale },
+        { x: end.x - scale, y: y + 2 * scale },
+        HAND,
+      ),
+    );
+  }
+  return strokes;
+}
+
+/**
+ * `count` shapes of the kinds that feature 002 added: by turns a hexagon, and a long shape
+ * drawn at an angle of 20 to 160 degrees (002 research R12, R14). They lie below everything
+ * else in the large drawing, each in a cell of its own. `seed` gives another hand.
+ */
+export function hexagonsAndTiltedShapes(count: number, scale = 1, seed = 0): RawStroke[] {
+  const rng = createRng(20261210 + seed);
+  const strokes: RawStroke[] = [];
+  for (let index = 0; index < count; index++) {
+    const x = (40 + (index % COLUMNS) * 230) * scale;
+    const y = (2300 + Math.floor(index / COLUMNS) * 230) * scale;
+    if (index % 2 === 0) {
+      const box = { x, y, width: 130 * scale, height: 70 * scale };
+      strokes.push(...sketchHexagon(rng, box, HAND));
+    } else {
+      const tilt = 20 + ((index * 37) % 141);
+      strokes.push(...shapeAt(rng, index >> 1, x, y + 60 * scale, 200 * scale, 80 * scale, tilt));
+    }
+  }
+  return strokes;
+}
+
+/**
  * What might be drawn next on a large drawing: a shape in free space, a line down from one of
  * the first converted nodes to the node below it, and two scribbles. Each `turn` gives
  * different strokes in a different place (turns 0 to 39 are valid).
@@ -173,6 +232,25 @@ export function nextStrokes(turn: number, scale = 1): RawStroke[] {
     ),
     ...scribbles(rng, scale, free + 100 * scale, 2),
   ];
+}
+
+/**
+ * An arrowhead for each of the first `count` connections of a drawing, at the end of its
+ * line: what a person adds who drew plain lines first and gives them their direction later
+ * (feature 002, FR-050).
+ */
+export function lateArrowheads(state: EditState, count: number, scale = 1): RawStroke[] {
+  const rng = createRng(20261208);
+  const connections = state.document.connections.slice(0, count);
+  if (connections.length < count) {
+    throw new Error(`the drawing has only ${connections.length} connections, not ${count}`);
+  }
+  return connections.flatMap((connection) =>
+    sketchHead(rng, connection.path.at(-1)!, connection.path.at(-2)!, {
+      ...HAND,
+      headSize: 12 * scale,
+    }),
+  );
 }
 
 /** One conversion pass as the app runs it: recognize, apply, and generate the Mermaid text. */

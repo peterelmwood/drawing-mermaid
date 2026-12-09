@@ -42,9 +42,27 @@ describe('generateMermaid', () => {
       node(2, 'rounded', box(0, 0, 10, 10), [2]),
       node(3, 'diamond', box(0, 0, 10, 10), [3]),
       node(4, 'circle', box(0, 0, 10, 10), [4]),
+      node(5, 'hexagon', box(0, 0, 10, 10), [5]),
     ];
     expect(generateMermaid({ nodes, connections: [] })).toBe(
-      'flowchart TD\n    n1["Node 1"]\n    n2("Node 2")\n    n3{"Node 3"}\n    n4(("Node 4"))',
+      'flowchart TD\n    n1["Node 1"]\n    n2("Node 2")\n    n3{"Node 3"}\n    n4(("Node 4"))' +
+        '\n    n5{{"Node 5"}}',
+    );
+  });
+
+  it('writes a hexagon in double braces, with its label escaped like any other', () => {
+    const nodes = [
+      node(1, 'hexagon', box(0, 0, 10, 10), [1], 'Prepare "x"'),
+      node(2, 'hexagon', box(0, 100, 10, 10), [2]),
+    ];
+    const connections = [connection(1, 1, 2, 'directed', [3], path, 'then')];
+    expect(generateMermaid({ nodes, connections })).toBe(
+      [
+        'flowchart TD',
+        '    n1{{"Prepare #34;x#34;"}}',
+        '    n2{{"Node 2"}}',
+        '    n1 -->|"then"| n2',
+      ].join('\n'),
     );
   });
 

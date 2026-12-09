@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyCommand,
+  convertedStrokeIds,
   emptyDocument,
   revertCommand,
   validateDocument,
   type Command,
+  type Connection,
   type ConvertCommand,
   type DiagramDocument,
 } from '../../../src/core/model';
@@ -37,6 +39,7 @@ const convertFirst: ConvertCommand = {
   conversion: conversion(1, [1], [1]),
   nodes: [node(1, 'rectangle', box(0, 0, 10, 10), [1])],
   connections: [],
+  amendments: [],
 };
 
 describe('addStroke', () => {
@@ -134,6 +137,7 @@ describe('convert', () => {
       conversion: conversion(1, [1, 2, 3, 4], [1, 2], [1]),
       nodes: state.nodes,
       connections: state.connections,
+      amendments: [],
     };
     const result = unwrap(applyCommand(base, command));
     expect(result.nodes).toEqual(state.nodes);
@@ -165,6 +169,7 @@ describe('convert', () => {
       conversion: conversion(2, [2, 3], [2], [2]),
       nodes: [node(2, 'circle', box(50, 50, 10, 10), [2])],
       connections: [connection(2, 1, 2, 'directed', [3])],
+      amendments: [],
     };
     expect(errorOf(applyCommand(withThird, wrongConnection))).toBe(
       'conversion c2 does not use the next element ids',
@@ -185,6 +190,7 @@ describe('convert', () => {
       conversion: conversion(1, [9], [1]),
       nodes: [node(1, 'rectangle', box(0, 0, 10, 10), [9])],
       connections: [],
+      amendments: [],
     };
     expect(errorOf(applyCommand(twoStrokes(), missingStroke))).toBe(
       'n1 refers to a stroke that does not exist',
@@ -196,6 +202,7 @@ describe('convert', () => {
       conversion: conversion(2, [1], [2]),
       nodes: [node(2, 'circle', box(0, 0, 10, 10), [1])],
       connections: [],
+      amendments: [],
     };
     expect(errorOf(applyCommand(afterFirst, reusesStroke))).toBe(
       'stroke s1 belongs to more than one element',
@@ -206,8 +213,11 @@ describe('convert', () => {
       conversion: conversion(1, [], []),
       nodes: [],
       connections: [],
+      amendments: [],
     };
-    expect(errorOf(applyCommand(twoStrokes(), nothing))).toBe('conversion c1 created no elements');
+    expect(errorOf(applyCommand(twoStrokes(), nothing))).toBe(
+      'conversion c1 created or amended no elements',
+    );
   });
 
   it('is reverted by removing its elements, restoring the counters and holding its strokes', () => {
@@ -241,6 +251,7 @@ describe('convert', () => {
       conversion: document.conversions[1]!,
       nodes: [],
       connections: document.connections,
+      amendments: [],
     };
     const reverted = unwrap(revertCommand(document, second));
     expect(reverted.nodes).toEqual(document.nodes);
@@ -257,6 +268,7 @@ describe('convert', () => {
       conversion: document.conversions[0]!,
       nodes: document.nodes,
       connections: [],
+      amendments: [],
     };
     expect(errorOf(revertCommand(document, first))).toBe(
       'conversion c1 is not the most recent conversion',
@@ -281,6 +293,7 @@ describe('convert', () => {
       conversion: document.conversions[1]!,
       nodes: [],
       connections: [{ ...document.connections[0]!, direction: 'undirected' }],
+      amendments: [],
     };
     expect(errorOf(revertCommand(document, changedConnection))).toBe(
       'the elements of conversion c2 have changed',
@@ -367,5 +380,320 @@ describe('setLabel', () => {
     expect(errorOf(applyCommand(sampleDocument(), labelled('x'.repeat(101))))).toBe(
       'the new label of n1 is not valid',
     );
+  });
+});
+
+// specs/002-recognition-gaps/data-model.md: a conversion can amend connections that exist.
+describe('convert with amendments', () => {
+  const path = [
+    { x: 50, y: 50 },
+    { x: 60, y: 120 },
+    { x: 50, y: 200 },
+  ];
+  const reversedPath = [...path].reverse();
+
+  /** Nodes n1 and n2 (s1, s2), a connection e1 of the given direction (s3), and loose strokes s4 and s5. */
+  function linked(direction: Connection['direction'], label: string | null = null) {
+    const before = connection(1, 1, 2, direction, [3], path, label);
+    const document: DiagramDocument = {
+      strokes: [1, 2, 3, 4, 5].map((n) => stroke(n, line)),
+      nodes: [
+        node(1, 'rectangle', box(0, 0, 100, 50), [1]),
+        node(2, 'hexagon', box(0, 200, 100, 80), [2]),
+      ],
+      connections: [before],
+      conversions: [conversion(1, [1, 2], [1, 2]), conversion(2, [3], [], [1])],
+      nextIds: { stroke: 6, node: 3, connection: 2, conversion: 3 },
+    };
+    return { document: unwrap(validateDocument(document)), before };
+  }
+
+  /** The conversion c3 that turns `before` into `after` with stroke s4. */
+  function amending(before: Connection, after: Connection): ConvertCommand {
+    return {
+      kind: 'convert',
+      conversion: conversion(3, [4], [], [], [1]),
+      nodes: [],
+      connections: [],
+      amendments: [{ before, after }],
+    };
+  }
+
+  const withHead = (before: Connection, change: Partial<Connection> = {}): Connection => ({
+    ...before,
+    strokeIds: [...before.strokeIds, 's4'],
+    ...change,
+  });
+
+  it('replaces the amended connection in place and records the conversion', () => {
+    const { document, before } = linked('undirected', 'yes');
+    const after = withHead(before, { direction: 'directed' });
+    const result = unwrap(applyCommand(document, amending(before, after)));
+    expect(result.connections).toEqual([after]);
+    expect(result.conversions).toEqual([...document.conversions, conversion(3, [4], [], [], [1])]);
+    expect(result.nodes).toEqual(document.nodes);
+    expect(result.strokes).toEqual(document.strokes);
+    expect(result.nextIds).toEqual({ stroke: 6, node: 3, connection: 2, conversion: 4 });
+    expect(convertedStrokeIds(result).has('s4')).toBe(true);
+  });
+
+  it('keeps every connection in its position when one in the middle is amended', () => {
+    const { document, before } = linked('undirected');
+    const second = connection(2, 2, 1, 'directed', [5], path);
+    const two: DiagramDocument = {
+      ...document,
+      strokes: [...document.strokes, stroke(6, line), stroke(7, line)],
+      connections: [before, second, connection(3, 1, 2, 'undirected', [6], path)],
+      conversions: [...document.conversions, conversion(3, [5, 6], [], [2, 3])],
+      nextIds: { stroke: 8, node: 3, connection: 4, conversion: 4 },
+    };
+    const after: Connection = { ...second, direction: 'bidirectional', strokeIds: ['s5', 's7'] };
+    const command: ConvertCommand = {
+      kind: 'convert',
+      conversion: conversion(4, [7], [], [], [2]),
+      nodes: [],
+      connections: [],
+      amendments: [{ before: second, after }],
+    };
+    const result = unwrap(applyCommand(two, command));
+    expect(result.connections.map((link) => link.id)).toEqual(['e1', 'e2', 'e3']);
+    expect(result.connections[0]).toBe(before);
+    expect(result.connections[1]).toEqual(after);
+    expect(unwrap(revertCommand(result, command)).connections).toEqual(two.connections);
+  });
+
+  it.each<[string, Connection['direction'], Partial<Connection>]>([
+    ['a plain line gains a head at its far end', 'undirected', { direction: 'directed' }],
+    [
+      'a plain line gains a head at the end it starts from, and turns round',
+      'undirected',
+      { direction: 'directed', from: 'n2', to: 'n1', path: reversedPath },
+    ],
+    ['a plain line gains both heads', 'undirected', { direction: 'bidirectional' }],
+    ['an arrow gains a second barb', 'directed', { direction: 'directed' }],
+    ['an arrow gains a head at its other end', 'directed', { direction: 'bidirectional' }],
+    ['a two-way arrow gains another barb', 'bidirectional', { direction: 'bidirectional' }],
+  ])('allows the amendment in which %s', (_name, direction, change) => {
+    const { document, before } = linked(direction);
+    const after = withHead(before, change);
+    expect(unwrap(applyCommand(document, amending(before, after))).connections).toEqual([after]);
+  });
+
+  it.each<[string, Connection['direction'], Partial<Connection>, string]>([
+    [
+      'changes the id',
+      'undirected',
+      { id: 'e2', direction: 'directed' },
+      'an amendment of e1 changes its id or its label',
+    ],
+    [
+      'changes the label',
+      'undirected',
+      { label: 'x', direction: 'directed' },
+      'an amendment of e1 changes its id or its label',
+    ],
+    [
+      'adds no stroke',
+      'undirected',
+      { strokeIds: ['s3'], direction: 'directed' },
+      'the amendment of e1 does not add strokes after the ones it had',
+    ],
+    [
+      'drops a stroke it had',
+      'undirected',
+      { strokeIds: ['s4'], direction: 'directed' },
+      'the amendment of e1 does not add strokes after the ones it had',
+    ],
+    [
+      'puts the new stroke first',
+      'undirected',
+      { strokeIds: ['s4', 's3'], direction: 'directed' },
+      'the amendment of e1 does not add strokes after the ones it had',
+    ],
+    [
+      'joins another node',
+      'undirected',
+      { to: 'n1', direction: 'directed' },
+      'the amendment of e1 changes the nodes it joins',
+    ],
+    [
+      'moves one end only',
+      'undirected',
+      { from: 'n2', direction: 'directed' },
+      'the amendment of e1 changes the nodes it joins',
+    ],
+    [
+      'changes the path',
+      'undirected',
+      { direction: 'directed', path: reversedPath },
+      'the amendment of e1 changes its path',
+    ],
+    [
+      'turns round without reversing the path',
+      'undirected',
+      { direction: 'directed', from: 'n2', to: 'n1' },
+      'the amendment of e1 changes its path',
+    ],
+    [
+      'leaves a plain line plain',
+      'undirected',
+      {},
+      'the amendment of e1 is not one that adding arrowheads can make',
+    ],
+    [
+      'removes the head of an arrow',
+      'directed',
+      { direction: 'undirected' },
+      'the amendment of e1 is not one that adding arrowheads can make',
+    ],
+    [
+      'removes a head of a two-way arrow',
+      'bidirectional',
+      { direction: 'directed' },
+      'the amendment of e1 is not one that adding arrowheads can make',
+    ],
+    [
+      'turns an arrow round',
+      'directed',
+      { direction: 'directed', from: 'n2', to: 'n1', path: reversedPath },
+      'the amendment of e1 is not one that adding arrowheads can make',
+    ],
+    [
+      'turns a plain line round into a two-way arrow',
+      'undirected',
+      { direction: 'bidirectional', from: 'n2', to: 'n1', path: reversedPath },
+      'the amendment of e1 is not one that adding arrowheads can make',
+    ],
+    [
+      'turns a two-way arrow round',
+      'bidirectional',
+      { direction: 'bidirectional', from: 'n2', to: 'n1', path: reversedPath },
+      'the amendment of e1 is not one that adding arrowheads can make',
+    ],
+  ])('refuses an amendment that %s', (_name, direction, change, message) => {
+    const { document, before } = linked(direction);
+    const command = amending(before, withHead(before, change));
+    expect(errorOf(applyCommand(document, command))).toBe(message);
+  });
+
+  it('refuses an amendment that keeps only some of the strokes in their places', () => {
+    // e1 has gained s4; the next amendment puts s5 between the two strokes it has.
+    const { document, before } = linked('undirected');
+    const once = withHead(before, { direction: 'directed' });
+    const amended = unwrap(applyCommand(document, amending(before, once)));
+    const command: ConvertCommand = {
+      kind: 'convert',
+      conversion: conversion(4, [5], [], [], [1]),
+      nodes: [],
+      connections: [],
+      amendments: [
+        {
+          before: once,
+          after: { ...once, direction: 'bidirectional', strokeIds: ['s3', 's5', 's4'] },
+        },
+      ],
+    };
+    expect(errorOf(applyCommand(amended, command))).toBe(
+      'the amendment of e1 does not add strokes after the ones it had',
+    );
+  });
+
+  it('refuses a conversion that does not list the connections it amends, in order', () => {
+    const { document, before } = linked('undirected');
+    const command = amending(before, withHead(before, { direction: 'directed' }));
+    const message = 'conversion c3 does not list the connections it amends';
+    expect(
+      errorOf(applyCommand(document, { ...command, conversion: conversion(3, [4], [], [], []) })),
+    ).toBe(message);
+    expect(errorOf(applyCommand(document, { ...command, amendments: [] }))).toBe(message);
+    expect(
+      errorOf(applyCommand(document, { ...command, conversion: conversion(3, [4], [], [], [2]) })),
+    ).toBe(message);
+  });
+
+  it('refuses an amendment whose before is not the connection in the document', () => {
+    const { document, before } = linked('undirected');
+    const message = 'a connection that conversion c3 amends is not as it expects';
+    const stale = { ...before, label: 'old' };
+    expect(
+      errorOf(applyCommand(document, amending(stale, withHead(stale, { direction: 'directed' })))),
+    ).toBe(message);
+    const missing = connection(2, 1, 2, 'undirected', [3], path);
+    expect(
+      errorOf(
+        applyCommand(document, {
+          ...amending(missing, withHead(missing, { direction: 'directed' })),
+          conversion: conversion(3, [4], [], [], [2]),
+        }),
+      ),
+    ).toBe(message);
+  });
+
+  it('refuses an amendment whose new stroke the conversion does not list', () => {
+    const { document, before } = linked('undirected');
+    const command = amending(before, withHead(before, { direction: 'directed' }));
+    expect(
+      errorOf(applyCommand(document, { ...command, conversion: conversion(3, [5], [], [], [1]) })),
+    ).toBe('conversion c3 lists stroke s5, which belongs to none of its elements');
+  });
+
+  it('reverts to the connection as it was and holds the added strokes', () => {
+    const { document, before } = linked('undirected', 'yes');
+    const command = amending(
+      before,
+      withHead(before, { direction: 'directed', from: 'n2', to: 'n1', path: reversedPath }),
+    );
+    const applied = unwrap(applyCommand(document, command));
+    const reverted = unwrap(revertCommand(applied, command));
+    expect(reverted).toEqual({
+      ...document,
+      strokes: document.strokes.map((s) => (s.id === 's4' ? { ...s, held: true } : s)),
+    });
+    expect(reverted.connections[0]).toEqual(before);
+  });
+
+  it('applies again after a revert to exactly the amended document, releasing the held stroke', () => {
+    const { document, before } = linked('directed');
+    const command = amending(before, withHead(before, { direction: 'bidirectional' }));
+    const applied = unwrap(applyCommand(document, command));
+    const reverted = unwrap(revertCommand(applied, command));
+    expect(reverted.strokes.find((s) => s.id === 's4')!.held).toBe(true);
+    expect(unwrap(applyCommand(reverted, command))).toEqual(applied);
+  });
+
+  it('refuses to revert when the amended connection is no longer as the conversion left it', () => {
+    const { document, before } = linked('undirected');
+    const command = amending(before, withHead(before, { direction: 'directed' }));
+    const applied = unwrap(applyCommand(document, command));
+    const relabelled = unwrap(
+      applyCommand(applied, { kind: 'setLabel', elementId: 'e1', before: null, after: 'x' }),
+    );
+    expect(errorOf(revertCommand(relabelled, command))).toBe(
+      'a connection that conversion c3 amended has changed',
+    );
+  });
+
+  it('creates elements and amends a connection in one conversion', () => {
+    const { document, before } = linked('undirected');
+    const after = withHead(before, { direction: 'directed' });
+    const command: ConvertCommand = {
+      kind: 'convert',
+      conversion: conversion(3, [4, 5], [3], [2], [1]),
+      nodes: [node(3, 'circle', box(300, 0, 50, 50), [5])],
+      connections: [],
+      amendments: [{ before, after }],
+    };
+    // The conversion lists a connection it does not carry.
+    expect(errorOf(applyCommand(document, command))).toBe(
+      'conversion c3 does not list its elements',
+    );
+    const valid = { ...command, conversion: conversion(3, [4, 5], [3], [], [1]) };
+    const result = unwrap(applyCommand(document, valid));
+    expect(result.nodes.map((n) => n.id)).toEqual(['n1', 'n2', 'n3']);
+    expect(result.connections).toEqual([after]);
+    const reverted = unwrap(revertCommand(result, valid));
+    expect(reverted.nodes).toEqual(document.nodes);
+    expect(reverted.connections).toEqual([before]);
+    expect(reverted.strokes.filter((s) => s.held).map((s) => s.id)).toEqual(['s4', 's5']);
   });
 });

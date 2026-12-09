@@ -9,4 +9,11 @@ export {
   grow,
   type Bounds,
 } from './bounds';
-export { distanceToPath, pathLength, resample, simplify, turnAngle } from './path';
+export {
+  distanceToPath,
+  distanceToSegment,
+  pathLength,
+  resample,
+  simplify,
+  turnAngle,
+} from './path';

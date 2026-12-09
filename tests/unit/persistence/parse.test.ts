@@ -159,11 +159,11 @@ describe('parseSavedResult', () => {
       });
     });
 
-    it('reads indented JSON and a version written as 1.0', () => {
+    it('reads indented JSON and a version written as 2.0', () => {
       const pretty = JSON.stringify(fileOf(sampleState()), null, 2);
       expect(unwrap(parseSavedResult(pretty))).toEqual(sampleState());
-      const text = serialize(sampleState()).replace('"version":1,', '"version":1.0,');
-      expect(text).toContain('"version":1.0,');
+      const text = serialize(sampleState()).replace('"version":2,', '"version":2.0,');
+      expect(text).toContain('"version":2.0,');
       expect(unwrap(parseSavedResult(text))).toEqual(sampleState());
     });
   });
@@ -205,7 +205,7 @@ describe('parseSavedResult', () => {
       ['a file with text after the end', `${saved}}`],
       ['JSON with a trailing comma', '{"format":"drawing-mermaid",}'],
       ['JSON with single quotes', "{'format':'drawing-mermaid'}"],
-      ['a number JSON cannot hold', saved.replace('"version":1,', '"version":NaN,')],
+      ['a number JSON cannot hold', saved.replace('"version":2,', '"version":NaN,')],
     ])('refuses %s', (_name, text) => {
       let reason = '';
       try {
@@ -268,11 +268,11 @@ describe('parseSavedResult', () => {
 
   describe('check 3: version', () => {
     it('opens the version the app writes', () => {
-      expect(FORMAT_VERSION).toBe(1);
-      expect(fileOf(sampleState()).version).toBe(1);
+      expect(FORMAT_VERSION).toBe(2);
+      expect(fileOf(sampleState()).version).toBe(2);
     });
 
-    it.each([2, 3, 1000, 2 ** 53, 1e21])(
+    it.each([3, 4, 1000, 2 ** 53, 1e21])(
       'says a file of version %s was made by a newer app',
       (version) => {
         const file = fileOf(sampleState());
@@ -281,12 +281,12 @@ describe('parseSavedResult', () => {
           ok: false,
           check: 3,
           error: MESSAGE_NEWER_VERSION,
-          detail: `version ${version} is newer than version 1`,
+          detail: `version ${version} is newer than version 2`,
         });
       },
     );
 
-    it.each([0, -1, -2, 1.5, 2.5, 0.5, '1', '2', true, null, [1], [2], { number: 1 }])(
+    it.each([0, -1, -2, 1.5, 2.5, 0.5, '1', '2', true, null, [1], [2], { number: 2 }])(
       'says a file of version %j is damaged',
       (version) => {
         const file = fileOf(sampleState());
@@ -295,7 +295,7 @@ describe('parseSavedResult', () => {
           ok: false,
           check: 3,
           error: MESSAGE_DAMAGED,
-          detail: '"version" is not 1',
+          detail: '"version" is not 1 or 2',
         });
       },
     );
@@ -307,12 +307,12 @@ describe('parseSavedResult', () => {
         ok: false,
         check: 3,
         error: MESSAGE_DAMAGED,
-        detail: '"version" is not 1',
+        detail: '"version" is not 1 or 2',
       });
     });
 
     it('says a file whose version is too large to be a number is damaged', () => {
-      const text = serialize(sampleState()).replace('"version":1,', '"version":1e999,');
+      const text = serialize(sampleState()).replace('"version":2,', '"version":1e999,');
       expect(text).toContain('"version":1e999,');
       expect(refusal(text)).toMatchObject({ check: 3, error: MESSAGE_DAMAGED });
     });
@@ -370,7 +370,7 @@ describe('parseSavedResult', () => {
       ],
       ['an unknown field in a command', (file) => (at(file, 'history', 'undo', 0).extra = 1)],
       ['an unknown kind of command', (file) => (at(file, 'history', 'undo', 0).kind = 'erase')],
-      ['an unknown shape', (file) => (at(file, 'document', 'nodes', 0).shape = 'hexagon')],
+      ['an unknown shape', (file) => (at(file, 'document', 'nodes', 0).shape = 'star')],
       ['a label that is a number', (file) => (at(file, 'document', 'nodes', 0).label = 7)],
       ['a list where the document should be', (file) => (file.document = [])],
       ['null where the history should be', (file) => (file.history = null)],
@@ -436,7 +436,7 @@ describe('parseSavedResult', () => {
       [
         'an element that no conversion records',
         (file) => (at(file, 'document', 'conversions', 0).nodeIds = ['n1']),
-        'conversion c1 does not list exactly the strokes of its elements',
+        'conversion c1 lists stroke s2, which belongs to none of its elements',
       ],
     ])('refuses a document with %s', (_name, damage, detail) => {
       const file = fileOf(sampleState());
@@ -555,7 +555,7 @@ describe('parseSavedResult', () => {
     });
 
     it('reports the format of a file that also has an unsupported version', () => {
-      expect(refusalOf({ format: 'other', version: 2 })).toMatchObject({
+      expect(refusalOf({ format: 'other', version: 3 })).toMatchObject({
         check: 2,
         error: MESSAGE_NOT_A_RESULT,
       });
@@ -567,11 +567,11 @@ describe('parseSavedResult', () => {
 
     it('reports a newer version before looking at a structure it cannot know', () => {
       const file = fileOf(sampleState());
-      file.version = 2;
+      file.version = 3;
       file.layers = [];
       Reflect.deleteProperty(file, 'history');
       expect(refusalOf(file)).toMatchObject({ check: 3, error: MESSAGE_NEWER_VERSION });
-      expect(refusalOf({ format: 'drawing-mermaid', version: 2 })).toMatchObject({
+      expect(refusalOf({ format: 'drawing-mermaid', version: 3 })).toMatchObject({
         check: 3,
         error: MESSAGE_NEWER_VERSION,
       });
@@ -581,12 +581,12 @@ describe('parseSavedResult', () => {
       expect(refusalOf({ format: 'drawing-mermaid', version: 0, extra: 1 })).toMatchObject({
         check: 3,
         error: MESSAGE_DAMAGED,
-        detail: '"version" is not 1',
+        detail: '"version" is not 1 or 2',
       });
       expect(refusalOf({ format: 'drawing-mermaid' })).toMatchObject({
         check: 3,
         error: MESSAGE_DAMAGED,
-        detail: '"version" is not 1',
+        detail: '"version" is not 1 or 2',
       });
     });
 
