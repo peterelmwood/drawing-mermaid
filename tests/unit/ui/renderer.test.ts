@@ -336,6 +336,33 @@ describe('drawDocument', () => {
       ]);
     });
 
+    it('traces a hexagon with a point at the left and at the right', () => {
+      // The slanted sides reach a quarter of the height into the box: 10.
+      const [outline, ...others] = outlines(shaped('hexagon'));
+      expect(others).toEqual([]);
+      expect(outline!.steps.map((step, i) => [step, ...outline!.args[i]!])).toEqual([
+        ['moveTo', 110, 200],
+        ['lineTo', 170, 200],
+        ['lineTo', 180, 220],
+        ['lineTo', 170, 240],
+        ['lineTo', 110, 240],
+        ['lineTo', 100, 220],
+        ['closePath'],
+      ]);
+    });
+
+    it('slants a tall hexagon by its width', () => {
+      const context = draw(documentOf({ nodes: [node(1, 'hexagon', box(0, 0, 40, 80), [1])] }));
+      expect(callsOf(context, 'moveTo')[0]!.args).toEqual([10, 0]);
+      expect(callsOf(context, 'lineTo').map((call) => call.args)).toEqual([
+        [30, 0],
+        [40, 40],
+        [30, 80],
+        [10, 80],
+        [0, 40],
+      ]);
+    });
+
     it('traces a circle as the ellipse that fills its box', () => {
       const [outline, ...others] = outlines(shaped('circle'));
       expect(others).toEqual([]);
@@ -343,7 +370,7 @@ describe('drawDocument', () => {
       expect(outline!.args).toEqual([[140, 220, 40, 20, 0, 0, 2 * Math.PI]]);
     });
 
-    it.each(['rectangle', 'rounded', 'diamond', 'circle'] as const)(
+    it.each(['rectangle', 'rounded', 'diamond', 'circle', 'hexagon'] as const)(
       'fills a %s and then outlines it in the element style',
       (shape) => {
         const context = shaped(shape);
@@ -413,6 +440,8 @@ describe('drawDocument', () => {
       ['diamond', `abcdef${ELLIPSIS}`],
       // Three quarters of the width: 75 pixels, 9 characters and the ellipsis.
       ['circle', `abcdefghi${ELLIPSIS}`],
+      // The width between the slanted sides, 100 less twice 15: 70 pixels, 9 and the ellipsis.
+      ['hexagon', `abcdefghi${ELLIPSIS}`],
     ] as const)('cuts a long label to the room inside a %s', (shape, expected) => {
       const context = draw(documentOf({ nodes: [node(1, shape, box(0, 0, 100, 60), [1], LONG)] }));
       expect(callsOf(context, 'fillText')[0]!.args).toEqual([expected, 50, 30]);
@@ -425,6 +454,8 @@ describe('drawDocument', () => {
       ['diamond', 98, 'abcdefg'],
       // 9 characters measure 63 pixels; three quarters of 84 is 63.
       ['circle', 84, 'abcdefghi'],
+      // 10 characters measure 70 pixels; 100 less twice the inset of 15 is 70.
+      ['hexagon', 100, 'abcdefghij'],
     ] as const)('leaves a label alone that just fits a %s', (shape, width, label) => {
       const context = draw(
         documentOf({ nodes: [node(1, shape, box(0, 0, width, 60), [1], label)] }),

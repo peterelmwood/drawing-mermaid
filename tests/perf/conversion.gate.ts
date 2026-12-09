@@ -16,7 +16,14 @@ import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { eligibleStrokes, type EditState } from '../../src/core/model';
 import { drawn } from '../support/builders';
-import { conversionPass, largeDrawing, nextStrokes } from '../support/large-drawing';
+import {
+  conversionPass,
+  hexagonsAndTiltedShapes,
+  largeDrawing,
+  lateArrowheads,
+  nextStrokes,
+  overdrawnPairs,
+} from '../support/large-drawing';
 
 const BUDGET_MS = 16;
 const FIRST_PASS_BUDGET_MS = 100;
@@ -89,6 +96,54 @@ const afterNew = conversionPass(drawn(nextStrokes(WARM_UP_RUNS + RUNS), sketch))
 assert.equal(afterNew.nodes.length, 61);
 assert.equal(afterNew.connections.length, 41);
 measure('a shape and a line newly drawn', BUDGET_MS, (run) => withNewStrokes[run]!);
+
+// Feature 002 (SC-014): 460 strokes that stay sketch, then an arrowhead on each of the 40
+// connections that are already converted. The pass has to try every one of the 500 strokes
+// against both ends of every connection, and amends all 40.
+const plainLines = largeDrawing({ pending: 460, kind: 'scribbles' });
+conversionPass(plainLines);
+const withLateHeads = drawn(lateArrowheads(plainLines, 40), plainLines);
+assert.equal(eligibleStrokes(withLateHeads.document).length, 500);
+assert.ok(withLateHeads.document.connections.every((link) => link.direction === 'undirected'));
+const afterHeads = conversionPass(withLateHeads).state.document;
+assert.equal(afterHeads.nodes.length, 60);
+assert.equal(afterHeads.connections.length, 40);
+assert.ok(
+  afterHeads.connections.every((link) => link.direction === 'directed'),
+  'the pass gives every connection its arrowhead',
+);
+assert.equal(afterHeads.conversions.at(-1)!.amendedConnectionIds.length, 40);
+measure('late arrowheads on existing connections', BUDGET_MS, () => withLateHeads);
+
+// Feature 002 (SC-014): 460 strokes that stay sketch and 20 pairs of strokes drawn over each
+// other. Each pair closes on itself, so every pass finds 20 closed chains that are no shapes
+// and has to look past them; what it found out about them the first time is remembered.
+const withPairs = drawn(overdrawnPairs(20), largeDrawing({ pending: 460, kind: 'scribbles' }));
+assert.equal(eligibleStrokes(withPairs.document).length, 500);
+assert.equal(conversionPass(withPairs).state, withPairs, 'no pair is ever converted');
+measure('overdrawn pairs that never complete', BUDGET_MS, () => withPairs);
+
+// Feature 002 (SC-014): 460 strokes that stay sketch, and 40 shapes of the kinds this feature
+// added, for the pass to convert: 20 hexagons and 20 long shapes drawn at an angle.
+const withNewShapes = (seed: number): EditState =>
+  drawn(hexagonsAndTiltedShapes(40, 1, seed), largeDrawing({ pending: 460, kind: 'scribbles' }));
+const newShapes = withNewShapes(0);
+assert.equal(eligibleStrokes(newShapes.document).length, 500);
+const afterNewShapes = conversionPass(newShapes).state.document;
+assert.equal(afterNewShapes.nodes.length, 60 + 40, 'the pass finds every new shape');
+assert.equal(afterNewShapes.nodes.filter((node) => node.shape === 'hexagon').length, 20);
+measure('hexagons and tilted long shapes to convert', BUDGET_MS, () => newShapes);
+
+// The same, with a drawing of its own for every run: nothing about its strokes is remembered.
+const unseenShapes = Array.from({ length: WARM_UP_RUNS + FIRST_PASS_RUNS }, (_, run) =>
+  withNewShapes(run + 1),
+);
+measure(
+  'first pass over hexagons and tilted long shapes',
+  FIRST_PASS_BUDGET_MS,
+  (run) => unseenShapes[run]!,
+  FIRST_PASS_RUNS,
+);
 
 // Every run gets a drawing of its own, so nothing about its strokes is remembered.
 const unseen = Array.from({ length: WARM_UP_RUNS + FIRST_PASS_RUNS }, () =>

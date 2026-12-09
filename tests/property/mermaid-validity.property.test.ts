@@ -38,10 +38,12 @@ describe('generated Mermaid text', () => {
       fc.asyncProperty(label, label, label, async (first, second, between) => {
         const line = pts([0, 0], [10, 10]);
         const document = {
-          strokes: [stroke(1, line), stroke(2, line), stroke(3, line)],
+          strokes: [1, 2, 3, 4, 5].map((n) => stroke(n, line)),
           nodes: [
             node(1, 'rounded', box(0, 0, 100, 50), [1], first),
             node(2, 'diamond', box(0, 200, 100, 50), [2], second),
+            node(3, 'hexagon', box(200, 0, 100, 50), [4], first),
+            node(4, 'hexagon', box(200, 200, 100, 50), [5], null),
           ],
           connections: [
             {
@@ -57,8 +59,8 @@ describe('generated Mermaid text', () => {
               strokeIds: ['s3'],
             },
           ],
-          conversions: [conversion(1, [1, 2, 3], [1, 2], [1])],
-          nextIds: { stroke: 4, node: 3, connection: 2, conversion: 2 },
+          conversions: [conversion(1, [1, 2, 3, 4, 5], [1, 2, 3, 4], [1])],
+          nextIds: { stroke: 6, node: 5, connection: 2, conversion: 2 },
         };
         expect(validateDocument(document).ok).toBe(true);
         const text = generateMermaid(document)!;

@@ -1,6 +1,7 @@
 import { boundsOf, center, diagonal, distance, resample, type Bounds, type Vec } from '../geometry';
 import type { NodeShape } from '../model';
 import { remembered } from './memo';
+import { isStraightSided, readPolygon } from './polygon';
 import {
   CIRCLE_MAX_EXPONENT,
   CIRCLE_MIN_EXPONENT,
@@ -8,13 +9,20 @@ import {
   DIAMOND_MAX_EXPONENT,
   EXPONENT_CANDIDATES,
   FIT_SAMPLES,
+  HEXAGON_CORNERS,
+  HEXAGON_MIN_TURN_DEGREES,
+  EVEN_SLANT_TOLERANCE_DEGREES,
   HOPELESS_FIT_DEVIATION,
+  LONG_SHAPE_MIN_VARIANCE_RATIO,
   MAX_FIT_DEVIATION,
   MAX_TILT_DEGREES,
   MAX_WINDING_TURNS,
   MIN_SHAPE_SIDE,
   MIN_WINDING_TURNS,
+  POLYGON_WINS_RATIO,
   RECTANGLE_MIN_EXPONENT,
+  REFUSED_POLYGON_MIN_CORNERS,
+  REFUSED_POLYGON_MIN_TURN_SHARE,
   ROUNDED_MAX_EXPONENT,
   ROUNDED_MIN_EXPONENT,
   TILT_MIN_EDGE_AGREEMENT,
@@ -33,8 +41,11 @@ export function isClosed(points: readonly Vec[]): boolean {
   return size > 0 && distance(first, last) <= CLOSURE_GAP_RATIO * size;
 }
 
+/** A shape that the exponent of a superellipse stands for. A hexagon is not one of them. */
+export type ExponentShape = Exclude<NodeShape, 'hexagon'>;
+
 /** The shape that a fitted exponent stands for, or `null` when it falls between the bands. */
-export function classifyExponent(exponent: number): NodeShape | null {
+export function classifyExponent(exponent: number): ExponentShape | null {
   if (exponent <= DIAMOND_MAX_EXPONENT) {
     return 'diamond';
   }
@@ -123,9 +134,24 @@ function nearestAxis(radians: number): number {
 }
 
 /**
+ * The turn that lays a long axis at the given angle along the nearer of horizontal and
+ * vertical: a value from about -45 to 45 degrees, in radians. An axis at 45 degrees either
+ * way, give or take the tolerance, is laid horizontally (002 FR-069).
+ */
+function towardsNearerAxis(radians: number): number {
+  // Stryker disable next-line EqualityOperator: differs only for an axis exactly at the limit
+  if (Math.abs(radians) <= ((45 + EVEN_SLANT_TOLERANCE_DEGREES) * Math.PI) / 180) {
+    return radians;
+  }
+  return radians - Math.sign(radians) * (Math.PI / 2);
+}
+
+/**
  * How far the shape is rotated away from upright, in radians (positive is clockwise on
- * screen), or zero when that cannot be told or is more than the allowed tilt. A long shape
- * shows its tilt by its long axis; a compact one by the directions of its edges.
+ * screen), or zero when that cannot be told. A long shape shows its tilt by its long axis,
+ * and is read at any angle (002 research R14). A compact one shows it by the directions of
+ * its edges, and only up to the allowed tilt: a square on its corner is a diamond, not a
+ * square that needs straightening.
  */
 export function estimateTilt(points: readonly Vec[]): number {
   if (points.length < 4) {
@@ -157,7 +183,11 @@ export function estimateTilt(points: readonly Vec[]): number {
 
   let tilt: number | null = null;
   if (minor > 0 && major / minor >= TILT_MIN_VARIANCE_RATIO) {
-    tilt = nearestAxis(0.5 * Math.atan2(2 * xy, xx - yy));
+    const longAxis = 0.5 * Math.atan2(2 * xy, xx - yy);
+    if (major / minor >= LONG_SHAPE_MIN_VARIANCE_RATIO) {
+      return towardsNearerAxis(longAxis);
+    }
+    tilt = nearestAxis(longAxis);
   } else {
     // Edge directions, with angles multiplied by four so that the four sides of a box agree.
     let cosine = 0;
@@ -200,19 +230,43 @@ export function windingTurns(points: readonly Vec[], around: Vec): number {
 
 export interface ShapeFit {
   readonly shape: NodeShape;
+  /**
+   * The best exponent found and how well it fitted. A hexagon is told by its corners, not by
+   * these; they are then what the exponent fit made of it, for diagnosis.
+   */
   readonly exponent: number;
   readonly deviation: number;
+  /**
+   * How far the outline is turned away from upright as the fit read it, in radians (positive
+   * is clockwise on screen).
+   */
+  readonly tilt: number;
+  /**
+   * For a long shape read at more than the tilt allowed to a compact one: the outline's box
+   * once it is turned back by `tilt` about `pivot`, which has the shape's own length and
+   * width. `null` for every other shape; its box is the box of the outline as drawn.
+   */
+  readonly straightened: Straightened | null;
 }
 
-/** Why an outline was not recognized as a shape. */
-export type FitRefusal = 'open' | 'small' | 'winding' | 'poor' | 'ambiguous';
+/** The box of an outline turned upright about `pivot`, the middle of the outline as drawn. */
+export interface Straightened {
+  readonly bounds: Bounds;
+  readonly pivot: Vec;
+}
+
+/**
+ * Why an outline was not recognized as a shape. `polygon` is an outline of straight sides
+ * that is none of the shapes: a pentagon, an octagon, a trapezoid.
+ */
+export type FitRefusal = 'open' | 'small' | 'winding' | 'poor' | 'ambiguous' | 'polygon';
 
 export type FitOutcome =
   | { readonly ok: true; readonly fit: ShapeFit }
   | { readonly ok: false; readonly reason: 'open' | 'small' | 'winding' }
   | {
       readonly ok: false;
-      readonly reason: 'poor' | 'ambiguous';
+      readonly reason: 'poor' | 'ambiguous' | 'polygon';
       /** The best exponent found and how well it fitted, for diagnosis. */
       readonly exponent: number;
       readonly deviation: number;
@@ -231,8 +285,13 @@ function turned(points: readonly Vec[], pivot: Vec, radians: number): Vec[] {
 
 /**
  * Decides which shape, if any, an outline is. The outline is the points of one stroke, or of
- * several strokes joined end to end. Anything not confidently one of the four shapes is
+ * several strokes joined end to end. Anything not confidently one of the five shapes is
  * refused, with the reason.
+ *
+ * Two readings decide together (002 research R12). The exponent fit tells the four shapes of
+ * the first version apart. The polygon reading tells whether the sides are straight and how
+ * many corners there are: it finds the hexagon, and it refuses a figure of five or more
+ * straight sides, which the exponent fit would otherwise take for something round.
  *
  * The answer for an outline is remembered: fitting is the costly part of recognition, and a
  * stroke that was refused once would otherwise be fitted again by every later pass.
@@ -260,18 +319,54 @@ function fitOutline(outline: readonly Vec[]): FitOutcome {
   const estimate = estimateTilt(sampled);
   let exponent = Infinity;
   let deviation = Infinity;
+  let tilt = estimate;
   for (const offset of TILT_OFFSETS_DEGREES) {
-    const tilt = estimate + (offset * Math.PI) / 180;
-    const upright = turned(sampled, pivot, -tilt);
+    const by = (offset * Math.PI) / 180;
+    // Stryker disable next-line ArithmeticOperator: the offsets are tried to both sides alike
+    const tried = estimate + by;
+    const upright = turned(sampled, pivot, -tried);
     const fit = fitExponent(upright, boundsOf(upright));
     if (fit.deviation < deviation) {
       exponent = fit.exponent;
       deviation = fit.deviation;
+      tilt = tried;
     }
     if (deviation > HOPELESS_FIT_DEVIATION) {
       break;
     }
   }
+  const read = (shape: NodeShape, by: number): FitOutcome => {
+    // Only the long axis of a long shape gives an estimate beyond the allowed tilt.
+    // Stryker disable next-line EqualityOperator: differs only for an estimate exactly at the limit
+    const slanted = Math.abs(estimate) > (MAX_TILT_DEGREES * Math.PI) / 180;
+    const straightened = slanted ? { bounds: boundsOf(turned(outline, pivot, -by)), pivot } : null;
+    return { ok: true, fit: { shape, exponent, deviation, tilt: by, straightened } };
+  };
+
+  const polygon = readPolygon(outline);
+  if (isStraightSided(polygon)) {
+    const corners = polygon.corners.length;
+    if (
+      corners === HEXAGON_CORNERS &&
+      polygon.sameTurn &&
+      // Stryker disable next-line EqualityOperator: differs only for a turn of exactly the limit
+      polygon.smallestTurn >= HEXAGON_MIN_TURN_DEGREES
+    ) {
+      // The offsets were tried for the exponent fit, which says nothing about a hexagon.
+      return read('hexagon', estimate);
+    }
+    // A polygon of five corners or more is none of the shapes. It has to be clearly the
+    // better account of the outline, though, and its corners real ones: a rectangle with a
+    // corner found by mistake on a wobbling side is straight-sided too.
+    // Stryker disable next-line EqualityOperator: differs only when the two are exactly equal
+    const polygonWins = polygon.residual < POLYGON_WINS_RATIO * deviation;
+    // Stryker disable next-line EqualityOperator: differs only for turns of exactly that share
+    const evenTurns = polygon.smallestTurn * corners >= REFUSED_POLYGON_MIN_TURN_SHARE * 360;
+    if (corners >= REFUSED_POLYGON_MIN_CORNERS && polygonWins && evenTurns) {
+      return { ok: false, reason: 'polygon', exponent, deviation };
+    }
+  }
+
   if (deviation > MAX_FIT_DEVIATION) {
     return { ok: false, reason: 'poor', exponent, deviation };
   }
@@ -279,5 +374,5 @@ function fitOutline(outline: readonly Vec[]): FitOutcome {
   if (shape === null) {
     return { ok: false, reason: 'ambiguous', exponent, deviation };
   }
-  return { ok: true, fit: { shape, exponent, deviation } };
+  return read(shape, tilt);
 }

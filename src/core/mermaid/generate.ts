@@ -17,6 +17,7 @@ const BRACKETS: Record<NodeShape, readonly [open: string, close: string]> = {
   rounded: ['(', ')'],
   diamond: ['{', '}'],
   circle: ['((', '))'],
+  hexagon: ['{{', '}}'],
 };
 
 const LINKS: Record<ConnectionDirection, string> = {
@@ -39,7 +40,8 @@ function connectionLine(connection: Connection): string {
 
 /**
  * The Mermaid flowchart text for a document, exactly as fixed by
- * specs/001-sketch-to-mermaid/contracts/mermaid-output.md, or `null` when there are no nodes.
+ * specs/001-sketch-to-mermaid/contracts/mermaid-output.md and, for the hexagon, by
+ * specs/002-recognition-gaps/contracts/mermaid-output.md; or `null` when there are no nodes.
  */
 export function generateMermaid(
   document: Pick<DiagramDocument, 'nodes' | 'connections'>,

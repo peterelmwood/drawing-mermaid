@@ -248,6 +248,15 @@ describe('validateDocument', () => {
       );
     });
 
+    it.each(['rectangle', 'rounded', 'diamond', 'circle', 'hexagon'])(
+      'accepts the node shape %s',
+      (shape) => {
+        const document = editable();
+        (document.nodes[0]!.shape as string) = shape;
+        expect(validateDocument(document).ok).toBe(true);
+      },
+    );
+
     it('rejects an unknown node shape', () => {
       expect(problemAfter((d) => ((d.nodes[0]!.shape as string) = 'star'))).toBe(
         'node n1 has an unknown shape',
@@ -341,17 +350,42 @@ describe('validateDocument', () => {
     );
   });
 
-  describe('invariant 4: conversions', () => {
-    it('rejects a conversion that created nothing', () => {
+  describe('invariants 4a to 4d: conversions', () => {
+    /** The sample document after stroke s5 joined connection e1 as a late arrowhead (c3). */
+    function amended(): Mutable<DiagramDocument> {
+      const document = editable();
+      document.connections[0]!.strokeIds = ['s3', 's4', 's5'];
+      document.conversions.push(conversion(3, [5], [], [], [1]) as Mutable<Conversion>);
+      document.nextIds.conversion = 4;
+      return document;
+    }
+
+    function amendedProblemAfter(change: (document: Mutable<DiagramDocument>) => void): string {
+      const document = amended();
+      change(document);
+      return errorOf(validateDocument(document));
+    }
+
+    it('accepts a document of the first version: no conversion amends anything', () => {
+      const document = sampleDocument();
+      expect(document.conversions.every((c) => c.amendedConnectionIds.length === 0)).toBe(true);
+      expect(validateDocument(document).ok).toBe(true);
+    });
+
+    it('accepts a conversion that only added a stroke to an earlier connection', () => {
+      expect(validateDocument(amended())).toEqual({ ok: true, value: amended() });
+    });
+
+    it('rejects a conversion that neither created nor amended anything', () => {
       expect(
         problemAfter((d) => {
           d.conversions.push(conversion(3, [], []) as Mutable<Conversion>);
           d.nextIds.conversion = 4;
         }),
-      ).toBe('conversion c3 created no elements');
+      ).toBe('conversion c3 created or amended no elements');
     });
 
-    it('rejects an element recorded by two conversions', () => {
+    it('4a: rejects an element created by two conversions', () => {
       expect(
         problemAfter((d) => {
           d.conversions[1]!.nodeIds = ['n1'];
@@ -360,21 +394,119 @@ describe('validateDocument', () => {
       ).toBe('n1 appears in more than one conversion');
     });
 
-    it('rejects an element recorded by no conversion', () => {
+    it('4a: rejects an element created by no conversion', () => {
       expect(
         problemAfter((d) => {
           d.conversions[0]!.nodeIds = ['n1'];
           d.conversions[0]!.strokeIds = ['s1'];
         }),
       ).toBe('n2 does not appear in any conversion');
+      // Amending a connection does not create it.
+      expect(
+        amendedProblemAfter((d) => {
+          d.conversions[1]!.connectionIds = [];
+          d.conversions[1]!.nodeIds = [];
+          d.conversions[1]!.strokeIds = [];
+          d.conversions[0]!.strokeIds = ['s1', 's2'];
+          d.conversions.splice(1, 1);
+          d.conversions[1]!.id = 'c2';
+          d.conversions[1]!.strokeIds = ['s3', 's4', 's5'];
+          d.nextIds.conversion = 3;
+        }),
+      ).toBe('conversion c2 amends e1, which no earlier conversion created');
     });
 
-    it('rejects a conversion whose strokes are not exactly those of its elements', () => {
-      const message = 'conversion c1 does not list exactly the strokes of its elements';
-      expect(problemAfter((d) => (d.conversions[0]!.strokeIds = ['s1']))).toBe(message);
-      expect(problemAfter((d) => (d.conversions[0]!.strokeIds = ['s1', 's2', 's5']))).toBe(message);
-      expect(problemAfter((d) => (d.conversions[0]!.strokeIds = ['s1', 's5']))).toBe(message);
-      expect(problemAfter((d) => (d.conversions[0]!.strokeIds = ['s1', 's1']))).toBe(message);
+    it('4b: rejects an amended connection that no earlier conversion created', () => {
+      const message = 'conversion c3 amends e9, which no earlier conversion created';
+      expect(amendedProblemAfter((d) => (d.conversions[2]!.amendedConnectionIds = ['e9']))).toBe(
+        message,
+      );
+      // A node id is not a connection, even though an earlier conversion created it.
+      expect(amendedProblemAfter((d) => (d.conversions[2]!.amendedConnectionIds = ['n1']))).toBe(
+        'conversion c3 amends n1, which no earlier conversion created',
+      );
+    });
+
+    it('4b: rejects a conversion that amends a connection it created itself', () => {
+      expect(
+        problemAfter((d) => {
+          d.conversions[1]!.amendedConnectionIds = ['e1'];
+        }),
+      ).toBe('conversion c2 amends e1, which no earlier conversion created');
+    });
+
+    it('4b: rejects amended connections listed twice or out of order', () => {
+      const twoLinks = (): Mutable<DiagramDocument> => {
+        const document = amended();
+        // A second connection e2 (strokes s6 and s7): c3 creates it from s6, and c4 then adds
+        // s5 to e1 and s7 to e2.
+        document.strokes.push(structuredClone(stroke(6, pts([0, 0], [5, 5]))) as never);
+        document.strokes.push(structuredClone(stroke(7, pts([0, 0], [5, 5]))) as never);
+        document.connections.push(
+          structuredClone(connection(2, 2, 1, 'undirected', [6, 7])) as never,
+        );
+        document.conversions[2] = conversion(3, [6], [], [2]) as Mutable<Conversion>;
+        document.conversions.push(conversion(4, [5, 7], [], [], [1, 2]) as Mutable<Conversion>);
+        document.nextIds = { stroke: 8, node: 3, connection: 3, conversion: 5 };
+        return document;
+      };
+      expect(validateDocument(twoLinks()).ok).toBe(true);
+      const message = 'conversion c4 does not list its amended connections once each, in order';
+      const reordered = twoLinks();
+      reordered.conversions[3]!.amendedConnectionIds = ['e2', 'e1'];
+      expect(errorOf(validateDocument(reordered))).toBe(message);
+      const twice = twoLinks();
+      twice.conversions[3]!.amendedConnectionIds = ['e1', 'e1'];
+      expect(errorOf(validateDocument(twice))).toBe(message);
+    });
+
+    it('4c: rejects a stroke of an element that no conversion lists', () => {
+      expect(amendedProblemAfter((d) => (d.connections[0]!.strokeIds = ['s3', 's4']))).toBe(
+        'conversion c3 lists stroke s5, which belongs to none of its elements',
+      );
+      expect(
+        problemAfter((d) => {
+          d.nodes[0]!.strokeIds = ['s1', 's5'];
+        }),
+      ).toBe('stroke s5 of n1 is not listed by any conversion');
+    });
+
+    it('4c: rejects a stroke listed twice, by one conversion or by two', () => {
+      const message = 'stroke s1 is listed by more than one conversion, or twice by one';
+      expect(problemAfter((d) => (d.conversions[0]!.strokeIds = ['s1', 's1', 's2']))).toBe(message);
+      expect(amendedProblemAfter((d) => (d.conversions[2]!.strokeIds = ['s5', 's4']))).toBe(
+        'stroke s4 is listed by more than one conversion, or twice by one',
+      );
+    });
+
+    it('4c: rejects a listed stroke that belongs to no element', () => {
+      expect(problemAfter((d) => (d.conversions[0]!.strokeIds = ['s1', 's2', 's5']))).toBe(
+        'conversion c1 lists stroke s5, which belongs to none of its elements',
+      );
+    });
+
+    it('4d: rejects a listed stroke of an element the conversion neither created nor amended', () => {
+      expect(
+        problemAfter((d) => {
+          d.conversions[0]!.strokeIds = ['s1', 's2', 's3'];
+          d.conversions[1]!.strokeIds = ['s4'];
+        }),
+      ).toBe('conversion c1 lists stroke s3, which belongs to none of its elements');
+    });
+
+    it('4d: rejects a created element or an amended connection without a stroke of the conversion', () => {
+      expect(problemAfter((d) => (d.conversions[0]!.strokeIds = ['s1']))).toBe(
+        'conversion c1 lists no stroke for one of its elements',
+      );
+      expect(
+        amendedProblemAfter((d) => {
+          // c3 says it amended e1, but the stroke it lists went to a node it also created.
+          d.connections[0]!.strokeIds = ['s3', 's4'];
+          d.nodes.push(structuredClone(node(3, 'circle', box(0, 400, 50, 50), [5])) as never);
+          d.conversions[2]!.nodeIds = ['n3'];
+          d.nextIds.node = 4;
+        }),
+      ).toBe('conversion c3 lists no stroke for one of its elements');
     });
 
     it('accepts conversion strokes in any order', () => {

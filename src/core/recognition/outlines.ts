@@ -33,15 +33,83 @@ export function joinTolerance(lengthA: number, lengthB: number): number {
   return Math.max(JOIN_TOLERANCE_PX, JOIN_TOLERANCE_RATIO * Math.max(lengthA, lengthB));
 }
 
+/** A closed chain, and the points of its strokes joined end to end. */
+interface Chain {
+  readonly links: readonly Link[];
+  readonly points: readonly Vec[];
+}
+
+/** Says whether the points of a closed chain, going once around, are a shape. */
+export type ShapeTest = (points: readonly Vec[]) => boolean;
+
 const endOf = (open: OpenStroke, link: Link): Vec => (link.reversed ? open.first : open.last);
+
+/** One stroke of a chain: its points, and whether the chain follows it from its end. */
+export interface ChainPart {
+  readonly points: readonly Vec[];
+  readonly reversed: boolean;
+}
+
+/** The joined points of a chain that was joined before, with what it was joined from. */
+interface Joined {
+  readonly parts: readonly ChainPart[];
+  readonly points: readonly Vec[];
+}
+
+/** The chains joined so far, by the point array of the stroke each begins with. */
+const joinedBefore = new WeakMap<readonly Vec[], Joined[]>();
+
+/**
+ * The points of a chain's strokes joined end to end; the chain has at least one stroke. The
+ * same strokes followed the same way give the same array every time (002 research R13): what
+ * is worked out for an outline is remembered against its array, so a chain that is found again
+ * in a later pass, or refused again, costs nothing more. Strokes are told apart by their point
+ * arrays, which are never changed after they are drawn.
+ */
+export function joinParts(parts: readonly ChainPart[]): readonly Vec[] {
+  const head = parts[0]!.points;
+  let known = joinedBefore.get(head);
+  if (known === undefined) {
+    known = [];
+    joinedBefore.set(head, known);
+  }
+  const same = known.find(
+    (joined) =>
+      joined.parts.length === parts.length &&
+      joined.parts.every(
+        (part, index) =>
+          part.points === parts[index]!.points && part.reversed === parts[index]!.reversed,
+      ),
+  );
+  if (same !== undefined) {
+    return same.points;
+  }
+  const points = parts.flatMap((part) =>
+    part.reversed ? [...part.points].reverse() : part.points,
+  );
+  known.push({ parts, points });
+  // No more are kept than one search from this stroke can close.
+  if (known.length > MAX_CHAIN_STEPS) {
+    known.shift();
+  }
+  return points;
+}
 
 /**
  * Finds outlines among open strokes by following ends that meet (research R3). Strokes are
  * given in drawing order. Starting from each stroke not yet used, later strokes are joined on,
  * nearest end first, until the path returns to where it began. A path that never returns is
  * given up, and its strokes stay available.
+ *
+ * With `isShape`, a path that returns to where it began is kept only when its points pass
+ * that test; otherwise the search goes on with the next join, as if the path had not returned
+ * (002 research R13). Two strokes drawn over each other return to where they began and are no
+ * shape: they must not keep each other from the outline that one of them belongs to.
  */
-export function chainOutlines(strokes: readonly Stroke[]): Outline[] {
+export function chainOutlines(
+  strokes: readonly Stroke[],
+  isShape: ShapeTest = () => true,
+): Outline[] {
   const open: OpenStroke[] = strokes.map((stroke) => ({
     stroke,
     first: stroke.points[0]!,
@@ -55,37 +123,39 @@ export function chainOutlines(strokes: readonly Stroke[]): Outline[] {
     if (used.has(start)) {
       continue;
     }
-    const chain = findChain(open, used, start);
+    const chain = findChain(open, used, start, isShape);
     if (chain === null) {
       continue;
     }
-    for (const link of chain) {
+    for (const link of chain.links) {
       used.add(link.index);
     }
     outlines.push({
-      strokes: chain
+      strokes: chain.links
         .map((link) => link.index)
         .sort((a, b) => a - b)
         .map((index) => open[index]!.stroke),
-      points: chain.flatMap((link) => {
-        const points = open[link.index]!.stroke.points;
-        return link.reversed ? [...points].reverse() : points;
-      }),
+      points: chain.points,
     });
   }
   return outlines;
 }
 
-/** A closed chain that begins with the stroke at `start` and uses only later strokes, or `null`. */
+/**
+ * A closed chain that begins with the stroke at `start`, uses only later strokes and passes
+ * the test for a shape, or `null`.
+ */
 function findChain(
   open: readonly OpenStroke[],
   used: ReadonlySet<number>,
   start: number,
-): Link[] | null {
+  isShape: ShapeTest,
+): Chain | null {
   const head = open[start]!;
   const chain: Link[] = [{ index: start, reversed: false }];
   const inChain = new Set([start]);
   let steps = 0;
+  let points: readonly Vec[] = [];
 
   const extend = (): boolean => {
     const tailLink = chain[chain.length - 1]!;
@@ -95,7 +165,15 @@ function findChain(
       chain.length >= 2 &&
       distance(tailEnd, head.first) <= joinTolerance(tail.length, head.length)
     ) {
-      return true;
+      // Back where it began. A chain that is no shape ends here all the same: the search
+      // goes back and tries the next join.
+      points = joinParts(
+        chain.map((link) => ({
+          points: open[link.index]!.stroke.points,
+          reversed: link.reversed,
+        })),
+      );
+      return isShape(points);
     }
     if (chain.length >= MAX_OUTLINE_STROKES) {
       return false;
@@ -135,5 +213,5 @@ function findChain(
     return false;
   };
 
-  return extend() ? chain : null;
+  return extend() ? { links: chain, points } : null;
 }

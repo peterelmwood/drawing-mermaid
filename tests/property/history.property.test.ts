@@ -14,7 +14,7 @@ import {
   type EditState,
 } from '../../src/core/model';
 import { runStep, runSteps, session, steps } from '../support/arbitraries';
-import { unwrap } from '../support/builders';
+import { sampleState, unwrap } from '../support/builders';
 
 /** Each stroke's identity and ink, without the hold flag (which undo may set). */
 function ink(document: DiagramDocument): unknown {
@@ -149,6 +149,115 @@ describe('history laws', () => {
         expect(current.history.undo).toHaveLength(state.history.undo.length);
       }),
     );
+  });
+
+  // specs/002-recognition-gaps (FR-053, FR-054, FR-075): a late arrowhead amends a connection
+  // inside a conversion. Whatever else happens, the connection stays the one it was.
+  describe('a conversion that amends connections', () => {
+    // Sessions that start from two nodes, the connection between them and a loose stroke, so
+    // that a late arrowhead has something to join from the first step on.
+    const start = sampleState();
+
+    it('is generated often enough for these laws to mean something', () => {
+      const amending = fc
+        .sample(steps(), { numRuns: 300, seed: 2 })
+        .filter((chosen) =>
+          runSteps(chosen, start).history.undo.some(
+            (command) => command.kind === 'convert' && command.amendments.length > 0,
+          ),
+        );
+      expect(amending.length).toBeGreaterThan(30);
+    });
+
+    it('never changes how many connections there are, their order, their ids or their labels', () => {
+      fc.assert(
+        fc.property(steps(), (chosen) => {
+          let state = start;
+          for (const next of chosen) {
+            const before = state.document;
+            const outcome = runStep(state, next);
+            state = outcome.state;
+            const command = outcome.command;
+            if (command?.kind !== 'convert' || command.amendments.length === 0) {
+              continue;
+            }
+            const created = command.connections.map((link) => link.id);
+            const identity = (document: DiagramDocument): unknown =>
+              document.connections
+                .filter((link) => !created.includes(link.id))
+                .map((link) => ({ id: link.id, label: link.label }));
+            expect(identity(state.document)).toEqual(identity(before));
+            // The connections that the conversion created are the last ones, in its order.
+            if (outcome.action !== 'undo') {
+              expect(state.document.connections.slice(-created.length || Infinity)).toEqual(
+                command.connections,
+              );
+            }
+          }
+        }),
+      );
+    });
+
+    it('only adds strokes and arrowheads to a connection, and keeps the two nodes it joins', () => {
+      fc.assert(
+        fc.property(steps(), (chosen) => {
+          const state = runSteps(chosen, start);
+          expect(historyProblem(state)).toBeNull();
+          for (const command of [...state.history.undo, ...state.history.redo]) {
+            if (command.kind !== 'convert') {
+              continue;
+            }
+            expect(command.conversion.amendedConnectionIds).toEqual(
+              command.amendments.map((amendment) => amendment.before.id),
+            );
+            for (const { before, after } of command.amendments) {
+              expect(after.id).toBe(before.id);
+              expect(after.label).toBe(before.label);
+              expect(after.strokeIds.slice(0, before.strokeIds.length)).toEqual(before.strokeIds);
+              expect(after.strokeIds.length).toBeGreaterThan(before.strokeIds.length);
+              expect([after.from, after.to].sort()).toEqual([before.from, before.to].sort());
+              expect(after.direction).not.toBe('undirected');
+              if (before.direction === 'bidirectional') {
+                expect(after.direction).toBe('bidirectional');
+              }
+              for (const added of after.strokeIds.slice(before.strokeIds.length)) {
+                expect(command.conversion.strokeIds).toContain(added);
+              }
+            }
+          }
+        }),
+      );
+    });
+
+    it('is undone to exactly the connections there were, with the added strokes held', () => {
+      fc.assert(
+        fc.property(steps(), (chosen) => {
+          let state = start;
+          for (const next of chosen) {
+            const outcome = runStep(state, next);
+            state = outcome.state;
+            const command = outcome.command;
+            if (command?.kind !== 'convert' || command.amendments.length === 0) {
+              continue;
+            }
+            const side = outcome.action === 'undo' ? 'before' : 'after';
+            for (const amendment of command.amendments) {
+              const now = state.document.connections.find(
+                (link) => link.id === amendment.before.id,
+              );
+              expect(now).toEqual(amendment[side]);
+            }
+            if (outcome.action === 'undo') {
+              for (const { before, after } of command.amendments) {
+                for (const added of after.strokeIds.slice(before.strokeIds.length)) {
+                  expect(state.document.strokes.find((s) => s.id === added)!.held).toBe(true);
+                }
+              }
+            }
+          }
+        }),
+      );
+    });
   });
 
   it('empties the redo stack when a new change is made', () => {

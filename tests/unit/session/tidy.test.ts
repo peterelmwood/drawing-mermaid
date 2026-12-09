@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Vec } from '../../../src/core/geometry';
 import type { Connection, DiagramNode, NodeShape } from '../../../src/core/model';
-import { insideShape, tidyPath } from '../../../src/core/session';
+import { hexagonInset, insideShape, tidyPath } from '../../../src/core/session';
 import { box, connection, node, sampleDocument } from '../../support/builders';
 
 function at(x: number, y: number): Vec {
@@ -22,7 +22,7 @@ function expectPoint(actual: Vec | undefined, x: number, y: number): void {
 describe('insideShape', () => {
   // A box that is not at the origin and not square: its center is (200, 150).
   const bounds = box(100, 100, 200, 100);
-  const shapes: readonly NodeShape[] = ['rectangle', 'rounded', 'diamond', 'circle'];
+  const shapes: readonly NodeShape[] = ['rectangle', 'rounded', 'diamond', 'circle', 'hexagon'];
 
   it.each(shapes)('has the center of the box inside a %s', (shape) => {
     expect(insideShape(shape, bounds, at(200, 150))).toBe(true);
@@ -55,12 +55,15 @@ describe('insideShape', () => {
     expect(insideShape(shape, bounds, at(100, 200))).toBe(true);
   });
 
-  it.each(['diamond', 'circle'] as const)('has every corner of the box outside a %s', (shape) => {
-    expect(insideShape(shape, bounds, at(100, 100))).toBe(false);
-    expect(insideShape(shape, bounds, at(300, 100))).toBe(false);
-    expect(insideShape(shape, bounds, at(300, 200))).toBe(false);
-    expect(insideShape(shape, bounds, at(100, 200))).toBe(false);
-  });
+  it.each(['diamond', 'circle', 'hexagon'] as const)(
+    'has every corner of the box outside a %s',
+    (shape) => {
+      expect(insideShape(shape, bounds, at(100, 100))).toBe(false);
+      expect(insideShape(shape, bounds, at(300, 100))).toBe(false);
+      expect(insideShape(shape, bounds, at(300, 200))).toBe(false);
+      expect(insideShape(shape, bounds, at(100, 200))).toBe(false);
+    },
+  );
 
   it.each(['rectangle', 'rounded'] as const)(
     'has a point beyond one side only outside a %s',
@@ -71,6 +74,49 @@ describe('insideShape', () => {
       expect(insideShape(shape, bounds, at(290, 99))).toBe(false);
     },
   );
+
+  it('has the flat sides and the corners of a hexagon on its edge', () => {
+    // The box is 200 x 100, so the slanted sides reach 25 into it.
+    expect(hexagonInset(bounds)).toBe(25);
+    for (const [x, y] of [
+      [125, 100],
+      [275, 100],
+      [300, 150],
+      [275, 200],
+      [125, 200],
+      [100, 150],
+      [200, 100],
+      [200, 200],
+    ] as const) {
+      expect(insideShape('hexagon', bounds, at(x, y)), `${x},${y}`).toBe(true);
+    }
+  });
+
+  it('has the middle of each slanted side on the edge of a hexagon, and the point beyond it outside', () => {
+    // The side from (275, 100) to (300, 150) has its middle at (287.5, 125).
+    expect(insideShape('hexagon', bounds, at(287.5, 125))).toBe(true);
+    expect(insideShape('hexagon', bounds, at(112.5, 125))).toBe(true);
+    expect(insideShape('hexagon', bounds, at(287.5, 175))).toBe(true);
+    expect(insideShape('hexagon', bounds, at(112.5, 175))).toBe(true);
+    expect(insideShape('hexagon', bounds, at(288.5, 125))).toBe(false);
+    expect(insideShape('hexagon', bounds, at(111.5, 125))).toBe(false);
+    expect(insideShape('hexagon', bounds, at(287.5, 176))).toBe(false);
+    expect(insideShape('hexagon', bounds, at(112.5, 174.5))).toBe(true);
+    expect(insideShape('hexagon', bounds, at(112.5, 176))).toBe(false);
+  });
+
+  it('has the flat side of a hexagon end at its corners', () => {
+    expect(insideShape('hexagon', bounds, at(276, 100))).toBe(false);
+    expect(insideShape('hexagon', bounds, at(124, 200))).toBe(false);
+    expect(insideShape('hexagon', bounds, at(274, 100))).toBe(true);
+  });
+
+  it('tells the hexagon apart from the diamond and from the box', () => {
+    expect(insideShape('hexagon', bounds, at(270, 110))).toBe(true);
+    expect(insideShape('diamond', bounds, at(270, 110))).toBe(false);
+    expect(insideShape('hexagon', bounds, at(295, 110))).toBe(false);
+    expect(insideShape('rectangle', bounds, at(295, 110))).toBe(true);
+  });
 
   it('has the middle of each slanted side on the edge of a diamond', () => {
     expect(insideShape('diamond', bounds, at(150, 125))).toBe(true);
@@ -246,6 +292,26 @@ describe('tidyPath', () => {
       expectPoint(path[1], 100, 50);
     });
 
+    it('cuts at the slanted side of a hexagon', () => {
+      // 200 x 100 at the origin: the right-hand sides run from (175, 0) by (200, 50) to (175, 100).
+      const hexagon = node(1, 'hexagon', box(0, 0, 200, 100), [1]);
+      const far = node(2, 'rectangle', box(600, 400, 50, 50), [2]);
+      // From the center (100, 50) along the direction (9, 2): the side is met at (190, 70).
+      const path = tidyPath(link(at(100, 50), at(280, 90)), { nodes: [hexagon, far] });
+      expect(path).toHaveLength(2);
+      expectPoint(path[0], 190, 70);
+      expect(path[1]).toEqual(at(280, 90));
+    });
+
+    it('cuts at the flat side of a hexagon at the to end', () => {
+      const from = node(1, 'rectangle', box(600, 400, 50, 50), [1]);
+      const hexagon = node(2, 'hexagon', box(0, 0, 200, 100), [2]);
+      const path = tidyPath(link(at(100, 300), at(100, 50)), { nodes: [from, hexagon] });
+      expect(path).toHaveLength(2);
+      expect(path[0]).toEqual(at(100, 300));
+      expectPoint(path[1], 100, 100);
+    });
+
     it('cuts at the slanted side of a diamond', () => {
       const diamond = node(1, 'diamond', box(0, 0, 100, 100), [1]);
       const far = node(2, 'rectangle', box(400, 400, 50, 50), [2]);
@@ -383,5 +449,18 @@ describe('tidyPath', () => {
       expectPoint(path[0], 50, 50);
       expectPoint(path[1], 50, 200);
     });
+  });
+});
+
+describe('hexagonInset', () => {
+  it('is a quarter of the height of a wide hexagon', () => {
+    expect(hexagonInset(box(0, 0, 200, 100))).toBe(25);
+    expect(hexagonInset(box(50, 50, 101, 100))).toBe(25);
+  });
+
+  it('is a quarter of the width of a tall hexagon, so the flat sides never vanish', () => {
+    expect(hexagonInset(box(0, 0, 40, 100))).toBe(10);
+    expect(hexagonInset(box(0, 0, 100, 100))).toBe(25);
+    expect(hexagonInset(box(0, 0, 99, 100))).toBe(24.75);
   });
 });

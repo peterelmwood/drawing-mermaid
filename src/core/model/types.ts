@@ -1,6 +1,7 @@
 import type { Bounds, Vec } from '../geometry';
 
-// The entities of specs/001-sketch-to-mermaid/data-model.md. All values are immutable.
+// The entities of specs/001-sketch-to-mermaid/data-model.md, as changed by
+// specs/002-recognition-gaps/data-model.md. All values are immutable.
 // `DiagramNode` and `DiagramDocument` are the data model's Node and Document; they carry a
 // prefix here so they cannot be confused with the browser's own Node and Document types.
 
@@ -19,7 +20,7 @@ export interface Stroke {
   readonly held: boolean;
 }
 
-export type NodeShape = 'rectangle' | 'rounded' | 'diamond' | 'circle';
+export type NodeShape = 'rectangle' | 'rounded' | 'diamond' | 'circle' | 'hexagon';
 
 /** A converted flowchart node. */
 export interface DiagramNode {
@@ -46,12 +47,28 @@ export interface Connection {
   readonly strokeIds: readonly string[];
 }
 
-/** The record of one automatic conversion: which strokes became which elements. */
+/**
+ * One existing connection as a conversion changed it: an arrowhead drawn after the line was
+ * converted joined it. Both sides are kept so that undo and redo are exact.
+ */
+export interface ConnectionAmendment {
+  /** The connection as it was in the document before the conversion. */
+  readonly before: Connection;
+  /** The same connection (same id, same label) after the conversion. */
+  readonly after: Connection;
+}
+
+/** The record of one automatic conversion: which strokes became, or joined, which elements. */
 export interface Conversion {
   readonly id: string;
+  /** Every stroke converted in this step, each once: those of the elements it created and those it added to the connections it amended. */
   readonly strokeIds: readonly string[];
+  /** The nodes created in this step. */
   readonly nodeIds: readonly string[];
+  /** The connections created in this step. */
   readonly connectionIds: readonly string[];
+  /** Connections created earlier to which this step added strokes, in document order. */
+  readonly amendedConnectionIds: readonly string[];
 }
 
 /** The next unused number for each kind of identifier. */
@@ -80,6 +97,8 @@ export interface ConvertCommand {
   readonly conversion: Conversion;
   readonly nodes: readonly DiagramNode[];
   readonly connections: readonly Connection[];
+  /** The existing connections this conversion changed, in document order. */
+  readonly amendments: readonly ConnectionAmendment[];
 }
 
 export interface SetLabelCommand {

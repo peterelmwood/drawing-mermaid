@@ -16,6 +16,7 @@ import {
   node,
   performAll,
   pts,
+  sampleAmendment,
   sampleDocument,
   sampleState,
   stroke,
@@ -30,6 +31,7 @@ const convert: Command = {
   conversion: conversion(1, [1], [1]),
   nodes: [node(1, 'rectangle', box(0, 0, 10, 10), [1])],
   connections: [],
+  amendments: [],
 };
 
 describe('emptyState', () => {
@@ -226,6 +228,84 @@ describe('historyProblem', () => {
     };
     expect(historyProblem(bad)).toBe(
       'redo step 2 cannot be applied: stroke s3 is not the next stroke',
+    );
+  });
+});
+
+// specs/002-recognition-gaps: a late arrowhead amends a connection inside a conversion.
+describe('a conversion that amends a connection', () => {
+  const amendment = sampleAmendment();
+  const { before, after } = amendment.amendments[0]!;
+
+  it('is one undo step: undo puts the connection back and holds the arrowhead stroke', () => {
+    const amended = unwrap(perform(sampleState(), amendment));
+    expect(amended.document.connections).toEqual([after]);
+    const undone = unwrap(undo(amended));
+    expect(undone.document.connections).toEqual([before]);
+    expect(undone.document.strokes.find((s) => s.id === 's5')!.held).toBe(true);
+    expect(undone.document.conversions).toEqual(sampleDocument().conversions);
+    expect(undone.history.undo).toEqual(sampleState().history.undo);
+    expect(undone.history.redo).toEqual([amendment]);
+  });
+
+  it('is redone exactly, without a recognizer', () => {
+    const amended = unwrap(perform(sampleState(), amendment));
+    const redone = unwrap(redo(unwrap(undo(amended))));
+    expect(redone).toEqual(amended);
+    expect(redone.document.strokes.every((s) => !s.held)).toBe(true);
+  });
+
+  it('is undone before the conversion that created the connection', () => {
+    const amended = unwrap(perform(sampleState(), amendment));
+    // The amendment, stroke s5, then the conversion that created e1.
+    const back = unwrap(undo(unwrap(undo(unwrap(undo(amended))))));
+    expect(back.document.connections).toEqual([]);
+    expect(back.history.redo).toHaveLength(3);
+    // And everything comes back in order. (The history now remembers that s5 was held when
+    // its drawing was undone, so only the documents are compared.)
+    const again = unwrap(redo(unwrap(redo(unwrap(redo(back))))));
+    expect(again.document).toEqual(amended.document);
+    expect(historyProblem(again)).toBeNull();
+  });
+
+  it('keeps a label that was set before the arrowhead was drawn, and one set after it', () => {
+    const labelled = unwrap(
+      perform(sampleState(), { kind: 'setLabel', elementId: 'e1', before: null, after: 'yes' }),
+    );
+    const command = {
+      ...amendment,
+      amendments: [{ before: { ...before, label: 'yes' }, after: { ...after, label: 'yes' } }],
+    };
+    const amended = unwrap(perform(labelled, command));
+    expect(amended.document.connections[0]).toEqual({ ...after, label: 'yes' });
+    const relabelled = unwrap(
+      perform(amended, { kind: 'setLabel', elementId: 'e1', before: 'yes', after: 'no' }),
+    );
+    // The later label is undone first, so the amendment finds the connection as it left it.
+    const undone = unwrap(undo(unwrap(undo(relabelled))));
+    expect(undone.document.connections[0]).toEqual({ ...before, label: 'yes' });
+    expect(historyProblem(relabelled)).toBeNull();
+  });
+
+  it('is a history that produces its document', () => {
+    const amended = unwrap(perform(sampleState(), amendment));
+    expect(historyProblem(amended)).toBeNull();
+    expect(historyProblem(unwrap(undo(amended)))).toBeNull();
+  });
+
+  it('is reported when the history does not explain the amended connection', () => {
+    const amended = unwrap(perform(sampleState(), amendment));
+    // The document says e1 was amended; the history's command says something else happened.
+    const other = {
+      ...amendment,
+      amendments: [{ before, after: { ...after, direction: 'directed' as const } }],
+    };
+    const state: EditState = {
+      document: amended.document,
+      history: { undo: [...amended.history.undo.slice(0, -1), other], redo: [] },
+    };
+    expect(historyProblem(state)).toBe(
+      `undo step ${state.history.undo.length} cannot be reverted: a connection that conversion c3 amended has changed`,
     );
   });
 });

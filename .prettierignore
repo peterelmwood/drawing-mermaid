@@ -18,3 +18,6 @@ specs/
 # Generated data
 tests/corpus/sketches/
 tests/corpus/baseline.json
+
+# Saved results written by version 1; they must stay byte for byte as written
+tests/fixtures/v1/*.json

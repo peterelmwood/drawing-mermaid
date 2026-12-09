@@ -67,9 +67,12 @@ describe('hitTest', () => {
     it('hits a node of any shape anywhere in its box', () => {
       const circle = node(1, 'circle', box(0, 0, 100, 100), [1]);
       const diamond = node(2, 'diamond', box(200, 0, 100, 100), [2]);
-      const both = documentOf([circle, diamond]);
+      const hexagon = node(3, 'hexagon', box(400, 0, 100, 100), [3]);
+      const both = documentOf([circle, diamond, hexagon]);
       expect(hitTest(both, at(2, 2))).toEqual({ kind: 'node', element: circle });
       expect(hitTest(both, at(298, 98))).toEqual({ kind: 'node', element: diamond });
+      expect(hitTest(both, at(402, 2))).toEqual({ kind: 'node', element: hexagon });
+      expect(hitTest(both, at(498, 98))).toEqual({ kind: 'node', element: hexagon });
     });
 
     it('hits the most recently created of two overlapping nodes', () => {

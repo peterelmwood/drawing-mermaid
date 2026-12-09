@@ -19,14 +19,24 @@ import {
 } from '../../../src/ui/messages';
 import { box, connection, conversion, node, pts, stroke } from '../../support/builders';
 
-/** A conversion that made this many nodes and connections. */
-function converted(nodes: number, connections: number): ConvertCommand {
+/** A conversion that made this many nodes and connections, and amended this many connections. */
+function converted(nodes: number, connections: number, amended = 0): ConvertCommand {
   const numbers = (amount: number): number[] => Array.from({ length: amount }, (_, i) => i + 1);
   return {
     kind: 'convert',
-    conversion: conversion(1, [1], numbers(nodes), numbers(connections)),
+    conversion: conversion(
+      1,
+      [1],
+      numbers(nodes),
+      numbers(connections),
+      numbers(amended).map((n) => 100 + n),
+    ),
     nodes: numbers(nodes).map((n) => node(n, 'rectangle', box(0, n * 100, 80, 40), [n])),
     connections: numbers(connections).map((n) => connection(n, 1, 2, 'directed', [10 + n])),
+    amendments: numbers(amended).map((n) => ({
+      before: connection(100 + n, 1, 2, 'undirected', [200 + n]),
+      after: connection(100 + n, 1, 2, 'directed', [200 + n, 300 + n]),
+    })),
   };
 }
 
@@ -56,6 +66,30 @@ describe('describeConversion', () => {
 
   it('counts each kind on its own', () => {
     expect(describeConversion(converted(1, 2))).toBe('Converted 1 shape and 2 connections.');
+  });
+
+  // specs/002-recognition-gaps/contracts/ui-contract.md, Conversion feedback.
+  it.each([
+    [2, 1, 0, 'Converted 2 shapes and 1 connection.'],
+    [1, 0, 1, 'Converted 1 shape and updated 1 connection.'],
+    [0, 0, 1, 'Updated 1 connection.'],
+    [0, 0, 2, 'Updated 2 connections.'],
+    [0, 1, 1, 'Converted 1 connection and updated 1 connection.'],
+    [2, 0, 3, 'Converted 2 shapes and updated 3 connections.'],
+    [1, 1, 1, 'Converted 1 shape and 1 connection, and updated 1 connection.'],
+    [2, 3, 2, 'Converted 2 shapes and 3 connections, and updated 2 connections.'],
+  ])(
+    'says what %i shapes, %i connections and %i updated connections came to',
+    (nodes, connections, amended, message) => {
+      expect(describeConversion(converted(nodes, connections, amended))).toBe(message);
+    },
+  );
+
+  it('uses the same words for undoing and redoing a conversion that only updated a connection', () => {
+    expect(describeUndo(converted(0, 0, 1))).toBe(
+      'Undid the conversion. Your strokes are back and will stay as you drew them.',
+    );
+    expect(describeRedo(converted(0, 0, 1))).toBe('Redid the conversion.');
   });
 });
 

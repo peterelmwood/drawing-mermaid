@@ -10,11 +10,14 @@ import {
   sketchArrow,
   sketchDiamond,
   sketchEllipse,
+  sketchHead,
+  sketchHexagon,
   sketchLine,
   sketchRectangle,
   sketchRounded,
   type ArrowOptions,
   type HandOptions,
+  type HeadOptions,
   type RawStroke,
   type Rng,
 } from './sketch';
@@ -53,17 +56,43 @@ export interface LinkItem {
   readonly expected?: boolean;
 }
 
+/**
+ * An arrowhead drawn on its own at one end of a link that is already drawn, usually in a
+ * later pass than the link (feature 002, FR-050). It changes the direction the link is
+ * expected to have, and leaves the link's line of the text where it is.
+ */
+export interface HeadItem {
+  readonly kind: 'head';
+  /** The two nodes of the link, in either order. The latest link between them is meant. */
+  readonly from: string;
+  readonly to: string;
+  /** The node at whose end of the line the arrowhead is drawn. */
+  readonly at: string;
+  readonly hand?: HeadOptions;
+  /** Moves the arrowhead this far away from the end of the line. Default: not at all. */
+  readonly shift?: Vec;
+  /** Draws the arrowhead's strokes by hand-written rule, in place of the usual V. */
+  readonly draw?: (rng: Rng) => RawStroke[];
+  /** Set to false when the strokes are not expected to join the link. */
+  readonly expected?: boolean;
+}
+
 /** Strokes that are not expected to convert into anything. */
 export interface InkItem {
   readonly kind: 'ink';
   readonly draw: (rng: Rng) => RawStroke[];
 }
 
-export type SceneItem = NodeItem | LinkItem | InkItem;
+export type SceneItem = NodeItem | LinkItem | HeadItem | InkItem;
+
+/** The behavior of feature 002 that a scene was written to judge (spec SC-010). */
+export type SceneGroup = 'late-arrowhead' | 'polygon' | 'overdrawn' | 'rotation';
 
 export interface Scene {
   readonly name: string;
   readonly description: string;
+  /** Set on the scenes of feature 002 only; the accuracy gate counts them group by group. */
+  readonly group?: SceneGroup;
   /** What is drawn before each pause, in drawing order. */
   readonly passes: readonly (readonly SceneItem[])[];
   /** Overrides the hand options of every item that has none of its own. */
@@ -73,6 +102,7 @@ export interface Scene {
 export interface BuiltScene {
   readonly name: string;
   readonly description: string;
+  readonly group?: SceneGroup;
   /** The strokes drawn before each pause. */
   readonly passes: RawStroke[][];
   /** The Mermaid text the person expects once every pause has passed, or `null` for none. */
@@ -92,13 +122,17 @@ export function edgePoint(shape: NodeShape, box: Bounds, target: Vec, pad: numbe
   const length = Math.hypot(dx, dy) || 1;
   const u = Math.abs(dx) / (box.width / 2);
   const v = Math.abs(dy) / (box.height / 2);
+  // The slanted sides of the tidy hexagon take this share of the half width.
+  const inset = Math.min(box.height / 4, box.width / 4) / (box.width / 2);
   // The share of the way to the target at which the shape's own equation equals 1.
   const scale =
     shape === 'diamond'
       ? 1 / (u + v)
       : shape === 'circle'
         ? 1 / Math.hypot(u, v)
-        : 1 / Math.max(u, v);
+        : shape === 'hexagon'
+          ? 1 / Math.max(v, u + inset * v)
+          : 1 / Math.max(u, v);
   const reach = scale * length + pad;
   return { x: from.x + (dx / length) * reach, y: from.y + (dy / length) * reach };
 }
@@ -121,6 +155,8 @@ function drawNode(rng: Rng, item: NodeItem, hand: HandOptions): RawStroke[] {
       return sketchDiamond(rng, item.box, hand);
     case 'circle':
       return sketchEllipse(rng, item.box, hand);
+    case 'hexagon':
+      return sketchHexagon(rng, item.box, hand);
   }
 }
 
@@ -155,11 +191,84 @@ function drawLink(
   return item.drawnBackwards === true ? [reversed(strokes[0]!), ...strokes.slice(1)] : strokes;
 }
 
+/** A link of a scene as it is expected to come out, which later arrowheads can change. */
+interface ExpectedLink {
+  from: string;
+  to: string;
+  /** Whether there is an arrowhead at the `from` end and at the `to` end. */
+  headAtFrom: boolean;
+  headAtTo: boolean;
+  /** Arrowheads drawn in the pass that is being drawn, which count together at its end. */
+  lateAtFrom: boolean;
+  lateAtTo: boolean;
+  /** Where the line was drawn: the place of its `from` end and of its `to` end. */
+  ends: readonly [Vec, Vec];
+  readonly expected: boolean;
+  readonly pass: number;
+  readonly order: number;
+}
+
+function directionOf(link: ExpectedLink): ConnectionDirection {
+  if (link.headAtFrom && link.headAtTo) {
+    return 'bidirectional';
+  }
+  return link.headAtFrom || link.headAtTo ? 'directed' : 'undirected';
+}
+
+/** Draws a late arrowhead and records what it does to the link it is drawn on. */
+function drawHead(rng: Rng, item: HeadItem, links: readonly ExpectedLink[]): RawStroke[] {
+  const link = links.findLast(
+    (candidate) =>
+      (candidate.from === item.from && candidate.to === item.to) ||
+      (candidate.from === item.to && candidate.to === item.from),
+  );
+  if (link === undefined || (item.at !== link.from && item.at !== link.to)) {
+    throw new Error(`arrowhead at ${item.at}: there is no link ${item.from} - ${item.to} yet`);
+  }
+  const atFrom = item.at === link.from;
+  const [start, end] = link.ends;
+  const shift = item.shift ?? { x: 0, y: 0 };
+  const tip = atFrom ? start : end;
+  const towards = atFrom ? end : start;
+  const strokes =
+    item.draw !== undefined
+      ? item.draw(rng)
+      : sketchHead(
+          rng,
+          { x: tip.x + shift.x, y: tip.y + shift.y },
+          { x: towards.x + shift.x, y: towards.y + shift.y },
+          item.hand,
+        );
+  if (item.expected !== false) {
+    link.lateAtFrom ||= atFrom;
+    link.lateAtTo ||= !atFrom;
+  }
+  return strokes;
+}
+
+/** At a pause, the arrowheads drawn since the last one join their links, all at once. */
+function settleHeads(links: readonly ExpectedLink[]): void {
+  for (const link of links) {
+    link.headAtFrom ||= link.lateAtFrom;
+    link.headAtTo ||= link.lateAtTo;
+    link.lateAtFrom = false;
+    link.lateAtTo = false;
+    // A line whose only arrowhead is where it starts points at that node (001 FR-012).
+    if (link.headAtFrom && !link.headAtTo) {
+      [link.from, link.to] = [link.to, link.from];
+      link.ends = [link.ends[1], link.ends[0]];
+      link.headAtFrom = false;
+      link.headAtTo = true;
+    }
+  }
+}
+
 const BRACKETS: Record<NodeShape, [string, string]> = {
   rectangle: ['[', ']'],
   rounded: ['(', ')'],
   diamond: ['{', '}'],
   circle: ['((', '))'],
+  hexagon: ['{{', '}}'],
 };
 const ARROWS: Record<ConnectionDirection, string> = {
   directed: '-->',
@@ -174,7 +283,7 @@ export function buildScene(scene: Scene, seed: number): BuiltScene {
   const numbers = new Map<string, number>();
   const drawnInPass = new Map<string, number>();
   const nodeLines: string[] = [];
-  const links: { item: LinkItem; pass: number; order: number }[] = [];
+  const links: ExpectedLink[] = [];
 
   const passes = scene.passes.map((items, pass) => {
     const strokes: RawStroke[] = [];
@@ -196,40 +305,61 @@ export function buildScene(scene: Scene, seed: number): BuiltScene {
         }
         continue;
       }
-      strokes.push(...drawLink(rng, item, nodes, hand));
-      if (item.expected !== false) {
-        links.push({ item, pass, order: links.length });
+      if (item.kind === 'head') {
+        strokes.push(...drawHead(rng, { ...item, hand: { ...scene.hand, ...item.hand } }, links));
+        continue;
       }
+      strokes.push(...drawLink(rng, item, nodes, hand));
+      links.push({
+        from: item.from,
+        to: item.to,
+        headAtFrom: item.direction === 'bidirectional',
+        headAtTo: item.direction !== 'undirected',
+        lateAtFrom: false,
+        lateAtTo: false,
+        ends: linkEnds(item, nodes),
+        expected: item.expected !== false,
+        pass,
+        order: links.length,
+      });
     }
+    settleHeads(links);
     return strokes;
   });
+  const expectedLinks = links.filter((link) => link.expected);
 
   // A line converts in the pass in which the later of its two nodes exists, and connections
   // are numbered in the order they convert.
-  const convertsIn = ({ item, pass }: (typeof links)[number]): number =>
-    Math.max(pass, drawnInPass.get(item.from) ?? Infinity, drawnInPass.get(item.to) ?? Infinity);
-  links.sort((a, b) => convertsIn(a) - convertsIn(b) || a.order - b.order);
+  const convertsIn = ({ from, to, pass }: ExpectedLink): number =>
+    Math.max(pass, drawnInPass.get(from) ?? Infinity, drawnInPass.get(to) ?? Infinity);
+  expectedLinks.sort((a, b) => convertsIn(a) - convertsIn(b) || a.order - b.order);
 
   let across = 0;
   let down = 0;
-  const linkLines = links.map(({ item }) => {
-    const from = numbers.get(item.from);
-    const to = numbers.get(item.to);
+  const linkLines = expectedLinks.map((link) => {
+    const from = numbers.get(link.from);
+    const to = numbers.get(link.to);
     if (from === undefined || to === undefined) {
-      throw new Error(`link ${item.from} -> ${item.to} is expected but one of its nodes is not`);
+      throw new Error(`link ${link.from} -> ${link.to} is expected but one of its nodes is not`);
     }
-    const a = middle(nodes.get(item.from)!.box);
-    const b = middle(nodes.get(item.to)!.box);
+    const a = middle(nodes.get(link.from)!.box);
+    const b = middle(nodes.get(link.to)!.box);
     across += Math.abs(b.x - a.x);
     down += Math.abs(b.y - a.y);
-    return `    n${String(from)} ${ARROWS[item.direction]} n${String(to)}`;
+    return `    n${String(from)} ${ARROWS[directionOf(link)]} n${String(to)}`;
   });
 
   const expected =
     nodeLines.length === 0
       ? null
       : [`flowchart ${across > down ? 'LR' : 'TD'}`, ...nodeLines, ...linkLines].join('\n');
-  return { name: scene.name, description: scene.description, passes, expected };
+  return {
+    name: scene.name,
+    description: scene.description,
+    ...(scene.group === undefined ? {} : { group: scene.group }),
+    passes,
+    expected,
+  };
 }
 
 /** Shorthand for a node item. */
@@ -259,6 +389,16 @@ export function link(
   options: Partial<Omit<LinkItem, 'kind' | 'from' | 'to' | 'direction'>> = {},
 ): LinkItem {
   return { kind: 'link', from, to, direction, ...options };
+}
+
+/** Shorthand for an arrowhead drawn on the link between two nodes, at the end at `at`. */
+export function head(
+  from: string,
+  to: string,
+  at: string,
+  options: Partial<Omit<HeadItem, 'kind' | 'from' | 'to' | 'at'>> = {},
+): HeadItem {
+  return { kind: 'head', from, to, at, ...options };
 }
 
 /** Shorthand for strokes that should stay a sketch. */

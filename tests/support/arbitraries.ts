@@ -1,7 +1,9 @@
 // fast-check generators for valid editing sessions.
 //
 // A session is generated as a list of abstract steps (draw a stroke, convert some strokes,
-// label an element, undo, redo) that is then run against the model. A step that does not
+// label an element, undo, redo) that is then run against the model. A conversion can create
+// nodes (hexagons among them) and connections, and can amend connections that already exist
+// with late arrowheads (specs/002-recognition-gaps/data-model.md). A step that does not
 // apply to the state it meets (an undo with nothing to undo, a conversion with no eligible
 // stroke) is skipped, so every list of steps gives a valid session and shrinking a failing
 // case stays meaningful.
@@ -18,6 +20,7 @@ import {
   undo,
   type Command,
   type Connection,
+  type ConnectionAmendment,
   type ConnectionDirection,
   type DiagramNode,
   type EditState,
@@ -47,6 +50,12 @@ export type Role =
       readonly direction: ConnectionDirection;
       readonly from: number;
       readonly to: number;
+    }
+  | {
+      /** A late arrowhead on a connection that already exists; a node when there is none. */
+      readonly kind: 'head';
+      readonly pick: number;
+      readonly atFrom: boolean;
     };
 
 // Adding zero turns the negative zero that fast-check likes to try into plain zero: a file
@@ -124,12 +133,13 @@ export const label: fc.Arbitrary<string | null> = fc.oneof(
   },
 );
 
-const shape = fc.constantFrom<NodeShape>('rectangle', 'rounded', 'diamond', 'circle');
+const shape = fc.constantFrom<NodeShape>('rectangle', 'rounded', 'diamond', 'circle', 'hexagon');
 const direction = fc.constantFrom<ConnectionDirection>('directed', 'bidirectional', 'undirected');
 
 const role: fc.Arbitrary<Role> = fc.oneof(
   fc.record({ kind: fc.constant('node' as const), shape }),
   fc.record({ kind: fc.constant('link' as const), direction, from: fc.nat(50), to: fc.nat(50) }),
+  fc.record({ kind: fc.constant('head' as const), pick: fc.nat(50), atFrom: fc.boolean() }),
 );
 
 export function step(options: { readonly history: boolean }): fc.Arbitrary<Step> {
@@ -167,6 +177,35 @@ export function steps(
   return fc.array(step(options), { maxLength: options.maxLength ?? 30 });
 }
 
+/** Arrowhead strokes that one conversion adds to one existing connection. */
+interface LateHeads {
+  readonly before: Connection;
+  readonly strokeIds: string[];
+  atFrom: boolean;
+  atTo: boolean;
+}
+
+/** The connection once the late arrowheads have joined it. */
+function amended({ before, strokeIds, atFrom, atTo }: LateHeads): Connection {
+  const headAtFrom = atFrom || before.direction === 'bidirectional';
+  const headAtTo = atTo || before.direction !== 'undirected';
+  const added = { ...before, strokeIds: [...before.strokeIds, ...strokeIds] };
+  if (headAtFrom && headAtTo) {
+    return { ...added, direction: 'bidirectional' };
+  }
+  if (headAtTo) {
+    return { ...added, direction: 'directed' };
+  }
+  // Only a plain line can have its one arrowhead at the end it starts from: it turns round.
+  return {
+    ...added,
+    direction: 'directed',
+    from: before.to,
+    to: before.from,
+    path: [...before.path].reverse(),
+  };
+}
+
 /** The conversion a `convert` step stands for in this state, or `null` when nothing is eligible. */
 function conversionFor(
   state: EditState,
@@ -180,10 +219,18 @@ function conversionFor(
   const strokes = eligible.slice(0, 1 + (chosen.amount % eligible.length));
   const nodes: DiagramNode[] = [];
   const connections: Connection[] = [];
+  const late = new Map<string, LateHeads>();
   strokes.forEach((stroke, index) => {
     const wanted = chosen.roles[index % chosen.roles.length]!;
     const known = [...document.nodes, ...nodes];
-    if (wanted.kind === 'link' && known.length >= 2) {
+    if (wanted.kind === 'head' && document.connections.length > 0) {
+      const before = document.connections[wanted.pick % document.connections.length]!;
+      const heads = late.get(before.id) ?? { before, strokeIds: [], atFrom: false, atTo: false };
+      heads.strokeIds.push(stroke.id);
+      heads.atFrom ||= wanted.atFrom;
+      heads.atTo ||= !wanted.atFrom;
+      late.set(before.id, heads);
+    } else if (wanted.kind === 'link' && known.length >= 2) {
       const from = known[wanted.from % known.length]!;
       // A different node from `from`, whatever the two picks are.
       const others = known.filter((node) => node.id !== from.id);
@@ -208,6 +255,11 @@ function conversionFor(
       });
     }
   });
+  // Amendments are listed in the order of the document's connections.
+  const amendments: ConnectionAmendment[] = document.connections.flatMap((before) => {
+    const heads = late.get(before.id);
+    return heads === undefined ? [] : [{ before, after: amended(heads) }];
+  });
   return {
     kind: 'convert',
     conversion: {
@@ -215,9 +267,11 @@ function conversionFor(
       strokeIds: strokes.map((stroke) => stroke.id),
       nodeIds: nodes.map((node) => node.id),
       connectionIds: connections.map((connection) => connection.id),
+      amendedConnectionIds: amendments.map((amendment) => amendment.before.id),
     },
     nodes,
     connections,
+    amendments,
   };
 }
 

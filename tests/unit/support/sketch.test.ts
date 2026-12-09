@@ -6,8 +6,11 @@ import {
   createRng,
   sketchArrow,
   sketchDiamond,
+  hexagonCorners,
   sketchEllipse,
+  sketchHexagon,
   sketchLine,
+  sketchPolygon,
   sketchRectangle,
   sketchRounded,
   sketchScribble,
@@ -27,6 +30,18 @@ const drawings: readonly (readonly [string, (rng: Rng) => RawStroke[]])[] = [
   ['sketchRounded', (rng) => sketchRounded(rng, frame, 17)],
   ['sketchDiamond', (rng) => sketchDiamond(rng, frame)],
   ['sketchEllipse', (rng) => sketchEllipse(rng, frame)],
+  ['sketchHexagon', (rng) => sketchHexagon(rng, frame)],
+  ['sketchHexagon, point up', (rng) => sketchHexagon(rng, frame, { pointUp: true })],
+  ['sketchHexagon, six strokes', (rng) => sketchHexagon(rng, frame, { strokes: 6 })],
+  [
+    'sketchPolygon',
+    (rng) =>
+      sketchPolygon(rng, [from, to, { x: 300, y: 260 }, { x: 100, y: 240 }, { x: 60, y: 170 }]),
+  ],
+  [
+    'sketchRectangle, one side twice',
+    (rng) => sketchRectangle(rng, frame, { strokes: 4, retrace: 1 }),
+  ],
   ['sketchLine', (rng) => sketchLine(rng, from, to)],
   ['sketchLine, curved', (rng) => sketchLine(rng, from, to, { curve: 20 })],
   ['sketchArrow', (rng) => sketchArrow(rng, from, to)],
@@ -93,6 +108,22 @@ describe('the number of strokes', () => {
     expect(sketchRounded(createRng(1), frame, 17, { strokes: 4 })).toHaveLength(4);
     expect(sketchDiamond(createRng(1), frame, { strokes: 4 })).toHaveLength(4);
     expect(sketchEllipse(createRng(1), frame, { strokes: 4 })).toHaveLength(4);
+  });
+
+  it('is one for a hexagon and for any polygon, and as many as asked for', () => {
+    const corners = [from, to, { x: 300, y: 260 }, { x: 100, y: 240 }, { x: 60, y: 170 }];
+    expect(sketchHexagon(createRng(1), frame)).toHaveLength(1);
+    expect(sketchHexagon(createRng(1), frame, { pointUp: true })).toHaveLength(1);
+    expect(sketchHexagon(createRng(1), frame, { strokes: 6 })).toHaveLength(6);
+    expect(sketchPolygon(createRng(1), corners)).toHaveLength(1);
+    expect(sketchPolygon(createRng(1), corners, { strokes: 5 })).toHaveLength(5);
+  });
+
+  it('is one more when a stroke is drawn again', () => {
+    expect(sketchRectangle(createRng(1), frame, { retrace: 0 })).toHaveLength(2);
+    expect(sketchRectangle(createRng(1), frame, { strokes: 4, retrace: 2 })).toHaveLength(5);
+    expect(sketchHexagon(createRng(1), frame, { strokes: 6, retrace: 5 })).toHaveLength(7);
+    expect(sketchEllipse(createRng(1), frame, { strokes: 2, retrace: 1 })).toHaveLength(3);
   });
 
   it('gives each side of a square its own stroke, end to end', () => {
@@ -277,5 +308,107 @@ describe('buildScene', () => {
       passes: [[ink((rng) => sketchScribble(rng, { x: 200, y: 200 }, 100))]],
     };
     expect(buildScene(empty, 1).expected).toBeNull();
+  });
+});
+
+describe('a hexagon', () => {
+  it('has its flat sides at the top and bottom and a point at the left and right', () => {
+    // 140 x 70: the slanted sides reach a quarter of the height into the box, 17.5.
+    expect(hexagonCorners(frame)).toEqual([
+      { x: 97.5, y: 80 },
+      { x: 202.5, y: 80 },
+      { x: 220, y: 115 },
+      { x: 202.5, y: 150 },
+      { x: 97.5, y: 150 },
+      { x: 80, y: 115 },
+    ]);
+  });
+
+  it('reaches a quarter of the width into a tall box, and as far as asked otherwise', () => {
+    expect(hexagonCorners(box(0, 0, 40, 100))[0]).toEqual({ x: 10, y: 0 });
+    expect(hexagonCorners(frame, { inset: 30 })[0]).toEqual({ x: 110, y: 80 });
+  });
+
+  it('is regular with a point at the top when asked to point up', () => {
+    const corners = hexagonCorners(box(0, 0, 100, 100), { pointUp: true });
+    expect(corners).toHaveLength(6);
+    expect(corners[0]!.x).toBeCloseTo(50, 9);
+    expect(corners[0]!.y).toBeCloseTo(0, 9);
+    expect(corners[3]!.x).toBeCloseTo(50, 9);
+    expect(corners[3]!.y).toBeCloseTo(100, 9);
+    for (let i = 0; i < 6; i++) {
+      const a = corners[i]!;
+      const b = corners[(i + 1) % 6]!;
+      expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeCloseTo(50, 9);
+    }
+  });
+
+  it('is drawn through its six corners in order when the hand does not wobble', () => {
+    const [points] = sketchHexagon(createRng(1), frame, { jitter: 0, spacing: 2 });
+    const corners = hexagonCorners(frame);
+    let from = 0;
+    for (const corner of [...corners, corners[0]!]) {
+      const found = points!.findIndex(
+        (point, i) => i >= from && Math.hypot(point.x - corner.x, point.y - corner.y) < 1.5,
+      );
+      expect(found, JSON.stringify(corner)).toBeGreaterThanOrEqual(from);
+      from = found;
+    }
+  });
+});
+
+describe('a polygon', () => {
+  it('is drawn from its first corner round to its first corner', () => {
+    const corners = [
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { x: 230, y: 180 },
+      { x: 150, y: 240 },
+      { x: 70, y: 180 },
+    ];
+    const [points] = sketchPolygon(createRng(1), corners, { jitter: 0 });
+    expect([points![0]!.x, points![0]!.y]).toEqual([100, 100]);
+    expect([points![points!.length - 1]!.x, points![points!.length - 1]!.y]).toEqual([100, 100]);
+    for (const corner of corners) {
+      expect(points!.some((p) => Math.hypot(p.x - corner.x, p.y - corner.y) < 2.5)).toBe(true);
+    }
+  });
+});
+
+describe('a stroke that is drawn again', () => {
+  const square = box(80, 80, 100, 100);
+
+  it('is the last stroke, and lies on the side it goes over', () => {
+    const strokes = sketchRectangle(createRng(1), square, { strokes: 4, jitter: 0, retrace: 1 });
+    const ends = (points: RawStroke): number[] => {
+      const first = points[0]!;
+      const last = points[points.length - 1]!;
+      return [first.x, first.y, last.x, last.y];
+    };
+    expect(strokes).toHaveLength(5);
+    expect(ends(strokes[4]!)).toEqual(ends(strokes[1]!));
+    expect(ends(strokes[4]!)).toEqual([180, 80, 180, 180]);
+    expect(strokes[4]!.every((point) => point.x === 180)).toBe(true);
+  });
+
+  it('stays close to that side when the hand wobbles', () => {
+    const strokes = sketchRectangle(createRng(7), square, { strokes: 4, retrace: 3 });
+    // The fourth side runs up the left edge, x = 80.
+    expect(strokes[4]!.every((point) => Math.abs(point.x - 80) < 8)).toBe(true);
+    expect(strokes[4]).not.toEqual(strokes[3]);
+  });
+
+  it('counts round the outline, so 4 is the first of four strokes again', () => {
+    const options = { strokes: 4, jitter: 0 };
+    const first = sketchRectangle(createRng(1), square, { ...options, retrace: 4 });
+    const same = sketchRectangle(createRng(1), square, { ...options, retrace: 0 });
+    expect(first[4]).toEqual(same[4]);
+    expect([first[4]![0]!.x, first[4]![0]!.y]).toEqual([80, 80]);
+  });
+
+  it('leaves the other strokes exactly as they are without it', () => {
+    const plain = sketchRectangle(createRng(3), square, { strokes: 4 });
+    const again = sketchRectangle(createRng(3), square, { strokes: 4, retrace: 2 });
+    expect(again.slice(0, 4)).toEqual(plain);
   });
 });

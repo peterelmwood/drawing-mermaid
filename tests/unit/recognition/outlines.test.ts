@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { pathLength } from '../../../src/core/geometry';
+import { pathLength, type Vec } from '../../../src/core/geometry';
 import type { Point, Stroke } from '../../../src/core/model';
-import { chainOutlines, joinTolerance } from '../../../src/core/recognition/outlines';
+import { chainOutlines, joinParts, joinTolerance } from '../../../src/core/recognition/outlines';
 import { fitShape } from '../../../src/core/recognition/shape-fit';
 import {
   JOIN_TOLERANCE_PX,
@@ -10,6 +10,7 @@ import {
   MAX_OUTLINE_STROKES,
 } from '../../../src/core/recognition/thresholds';
 import { box, pts, stroke, timed } from '../../support/builders';
+import { along } from '../../support/figures';
 import { createRng, sketchDiamond, sketchRectangle } from '../../support/sketch';
 
 type Corner = readonly [number, number];
@@ -428,5 +429,251 @@ describe('chainOutlines', () => {
     ]);
     expect(chainOutlines(strokes)).toEqual(first);
     expect(chainOutlines(structuredClone(strokes))).toEqual(first);
+  });
+});
+
+// specs/002-recognition-gaps, User Story 3 (research R13): a chain that closes without being
+// a shape must not keep its strokes from the outline that one of them belongs to.
+describe('chainOutlines with a test for shapes', () => {
+  const isShape = (points: readonly Vec[]): boolean => fitShape(points).ok;
+  const side = (...corners: Corner[]): Point[] => timed(along(corners.map(([x, y]) => ({ x, y }))));
+
+  // The sides of a 100 px square, with enough points for the fit, and the top side again.
+  const top = side([0, 0], [100, 0]);
+  const topAgain = side([2, 3], [98, 2]);
+  const right = side([100, 0], [100, 100]);
+  const bottom = side([100, 100], [0, 100]);
+  const left = side([0, 100], [0, 0]);
+
+  it('is given the points of a chain that returns to where it began', () => {
+    const [upper, lower] = numbered(UPPER, LOWER);
+    const asked: (readonly Vec[])[] = [];
+    const outlines = chainOutlines([upper!, lower!], (points) => {
+      asked.push(points);
+      return true;
+    });
+    expect(asked).toEqual([[...UPPER, ...LOWER]]);
+    expect(outlines).toEqual([{ strokes: [upper, lower], points: [...UPPER, ...LOWER] }]);
+    expect(outlines[0]!.points).toBe(asked[0]);
+  });
+
+  it('is not asked about strokes that never return', () => {
+    let asked = 0;
+    const count = (): boolean => {
+      asked++;
+      return true;
+    };
+    expect(chainOutlines(numbered(TOP, RIGHT, BOTTOM), count)).toEqual([]);
+    expect(chainOutlines(numbered(TOP), count)).toEqual([]);
+    expect(asked).toBe(0);
+  });
+
+  it('keeps no chain that is refused, and leaves its strokes free', () => {
+    const [upper, lower] = numbered(UPPER, LOWER);
+    expect(chainOutlines([upper!, lower!], () => false)).toEqual([]);
+  });
+
+  it('gives nothing for two strokes drawn over each other', () => {
+    const pair = numbered(top, topAgain);
+    // They return to where they began: without the test this is an outline.
+    expect(chainOutlines(pair)).toHaveLength(1);
+    expect(chainOutlines(pair, isShape)).toEqual([]);
+  });
+
+  it('goes on with the next join when the nearest one closes a chain that is no shape', () => {
+    // The lower half closes the outline and is tried first, being nearest. When that chain
+    // is refused, the third stroke is tried: the upper half again, 8 px off, followed backwards.
+    const [upper, lower, copy] = numbered(UPPER, LOWER, pts([0, -8], [108, -8], [100, 108]));
+    const first = [...UPPER, ...LOWER];
+    const refuseFirst = chainOutlines(
+      [upper!, lower!, copy!],
+      (points) => JSON.stringify(points) !== JSON.stringify(first),
+    );
+    expect(refuseFirst).toEqual([
+      { strokes: [upper, copy], points: [...UPPER, ...reversed(copy!.points)] },
+    ]);
+  });
+
+  it('finds the square when one side was drawn twice, whatever the drawing order', () => {
+    const paths = [top, topAgain, right, bottom, left];
+    const orders: number[][] = [];
+    const arrange = (taken: number[]): void => {
+      if (taken.length === paths.length) {
+        orders.push(taken);
+        return;
+      }
+      for (let index = 0; index < paths.length; index++) {
+        if (!taken.includes(index)) {
+          arrange([...taken, index]);
+        }
+      }
+    };
+    arrange([]);
+    expect(orders).toHaveLength(120);
+
+    for (const order of orders) {
+      const strokes = numbered(...order.map((index) => paths[index]!));
+      const outlines = chainOutlines(strokes, isShape);
+      expect(outlines, order.join()).toHaveLength(1);
+      const used = outlines[0]!.strokes.map((s) => paths.indexOf(s.points as Point[]));
+      // The three other sides, and one of the two strokes of the top side.
+      expect(used, order.join()).toHaveLength(4);
+      expect(used, order.join()).toEqual(expect.arrayContaining([2, 3, 4]));
+      // Listed in drawing order.
+      expect(outlines[0]!.strokes.map((s) => s.id)).toEqual(
+        [...outlines[0]!.strokes.map((s) => s.id)].sort(),
+      );
+      expect(fitShape(outlines[0]!.points)).toMatchObject({
+        ok: true,
+        fit: { shape: 'rectangle' },
+      });
+    }
+  });
+
+  it('finds the square when the two overlapping strokes were drawn in opposite directions', () => {
+    const strokes = numbered(top, reversed(topAgain), right, bottom, left);
+    const outlines = chainOutlines(strokes, isShape);
+    expect(outlines).toHaveLength(1);
+    expect(outlines[0]!.strokes).toHaveLength(4);
+  });
+
+  it('finds the outlines the search finds without the test, in the same order', () => {
+    const raw = [
+      ...sketchRectangle(createRng(3), box(80, 80, 140, 80), { strokes: 4 }),
+      ...sketchDiamond(createRng(4), box(300, 80, 130, 90), { strokes: 2 }),
+      timed([
+        { x: 500, y: 500 },
+        { x: 560, y: 520 },
+      ]),
+    ];
+    const strokes = numbered(...raw);
+    expect(chainOutlines(strokes, isShape)).toEqual(chainOutlines(strokes));
+    expect(chainOutlines(strokes, isShape)).toHaveLength(2);
+  });
+
+  it('counts a chain that is refused among the joins it may try', () => {
+    // A very long first stroke and 70 strokes that each close it. Every chain is refused,
+    // and no more than the limit are tried from the first stroke.
+    const long = pts([0, 0], [0, -1300], [1400, -1300], [1400, 0]);
+    const closers: Point[][] = [];
+    for (let i = 0; i < 70; i++) {
+      closers.push(pts([900 + i, 100 + 3 * i], [500, 100 + 3 * i]));
+    }
+    let fromTheLongStroke = 0;
+    const outlines = chainOutlines(numbered(long, ...closers), (points) => {
+      if (points[0] === long[0]) {
+        fromTheLongStroke++;
+      }
+      return false;
+    });
+    expect(outlines).toEqual([]);
+    expect(fromTheLongStroke).toBe(MAX_CHAIN_STEPS);
+  });
+
+  describe('the points of a chain', () => {
+    it('are the same array every time the same strokes are joined the same way', () => {
+      const strokes = numbered(top, right, bottom, left);
+      const first = chainOutlines(strokes, isShape)[0]!.points;
+      expect(chainOutlines(strokes, isShape)[0]!.points).toBe(first);
+      expect(chainOutlines(strokes)[0]!.points).toBe(first);
+      // Also among other strokes, and for a chain that is refused each time.
+      const more = numbered(top, pts([300, 300], [340, 300]), right, bottom, left);
+      expect(chainOutlines(more, isShape)[0]!.points).toBe(first);
+      const refused: (readonly Vec[])[] = [];
+      const pair = numbered(top, topAgain);
+      for (let pass = 0; pass < 2; pass++) {
+        chainOutlines(pair, (points) => {
+          refused.push(points);
+          return false;
+        });
+      }
+      expect(refused).toHaveLength(2);
+      expect(refused[1]).toBe(refused[0]);
+    });
+
+    it('are another array for other strokes, or the same strokes joined another way', () => {
+      const [a, b, c, d] = numbered(top, right, bottom, left);
+      const first = chainOutlines([a!, b!, c!, d!])[0]!.points;
+      // Equal strokes that are not the same strokes.
+      const copies = numbered(side([0, 0], [100, 0]), right, bottom, left);
+      const second = chainOutlines(copies)[0]!.points;
+      expect(second).toEqual(first);
+      expect(second).not.toBe(first);
+      // The same first stroke, closed by one stroke in place of three.
+      const closing = stroke(9, side([100, 0], [100, 100], [0, 100], [0, 0]));
+      const third = chainOutlines([a!, closing])[0]!.points;
+      expect(third).not.toBe(first);
+      expect(chainOutlines([a!, closing])[0]!.points).toBe(third);
+      // The same two strokes with the second followed backwards.
+      const backwards = stroke(9, reversed(closing.points));
+      const fourth = chainOutlines([a!, backwards])[0]!.points;
+      expect(fourth).toEqual(third);
+      expect(fourth).not.toBe(third);
+      // A chain of the same length from the same first stroke, with another stroke in it.
+      const rightAgain = stroke(8, side([100, 0], [100, 100]));
+      const fifth = chainOutlines([a!, rightAgain, c!, d!])[0]!.points;
+      expect(fifth).toEqual(first);
+      expect(fifth).not.toBe(first);
+      expect(chainOutlines([a!, b!, c!, d!])[0]!.points).toBe(first);
+    });
+
+    it('are remembered for as many chains from one stroke as one search can close', () => {
+      const head = stroke(1, pts([0, 0], [100, 0], [100, 100]));
+      const closer = (i: number): Stroke => stroke(2, pts([100, 100], [0, 100 + i], [0, 0]));
+      const closers = Array.from({ length: MAX_CHAIN_STEPS + 1 }, (_, i) => closer(i));
+      const firstTime = closers.map((other) => chainOutlines([head, other])[0]!.points);
+      // The newest are remembered, the first one of 65 is not.
+      expect(chainOutlines([head, closers[MAX_CHAIN_STEPS]!])[0]!.points).toBe(
+        firstTime[MAX_CHAIN_STEPS],
+      );
+      expect(chainOutlines([head, closers[1]!])[0]!.points).toBe(firstTime[1]);
+      const again = chainOutlines([head, closers[0]!])[0]!.points;
+      expect(again).toEqual(firstTime[0]);
+      expect(again).not.toBe(firstTime[0]);
+    });
+  });
+});
+
+describe('joinParts', () => {
+  const first = pts([0, 0], [50, 0], [100, 0]);
+  const second = pts([100, 0], [100, 50], [100, 100]);
+  const third = pts([100, 100], [50, 100], [0, 100]);
+  const forwards = (points: readonly Vec[]) => ({ points, reversed: false });
+  const backwards = (points: readonly Vec[]) => ({ points, reversed: true });
+
+  it('joins the strokes end to end, each the way the chain follows it', () => {
+    expect(joinParts([forwards(first), backwards([...second].reverse())])).toEqual([
+      ...first,
+      ...second,
+    ]);
+  });
+
+  it('gives the same array for the same strokes followed the same way', () => {
+    const joined = joinParts([forwards(first), forwards(second)]);
+    expect(joinParts([forwards(first), forwards(second)])).toBe(joined);
+    expect(joined).toEqual([...first, ...second]);
+  });
+
+  it('does not take a chain for one that follows a stroke the other way', () => {
+    const joined = joinParts([forwards(first), forwards(second)]);
+    const other = joinParts([forwards(first), backwards(second)]);
+    expect(other).not.toBe(joined);
+    expect(other).toEqual([...first, ...[...second].reverse()]);
+  });
+
+  it('does not take a chain for a shorter or a longer one that begins the same way', () => {
+    const two = joinParts([forwards(first), forwards(second)]);
+    const three = joinParts([forwards(first), forwards(second), forwards(third)]);
+    expect(three).toEqual([...first, ...second, ...third]);
+    expect(joinParts([forwards(first), forwards(second)])).toBe(two);
+    expect(joinParts([forwards(first)])).toEqual(first);
+    expect(joinParts([forwards(first), forwards(second), forwards(third)])).toBe(three);
+  });
+
+  it('tells strokes apart by their arrays, not by what is in them', () => {
+    const joined = joinParts([forwards(first), forwards(second)]);
+    const copy = joinParts([forwards(first), forwards([...second])]);
+    expect(copy).not.toBe(joined);
+    expect(copy).toEqual(joined);
   });
 });

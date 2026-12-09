@@ -9,6 +9,7 @@ import {
   type Connection,
   type ConnectionDirection,
   type Conversion,
+  type ConvertCommand,
   type DiagramDocument,
   type DiagramNode,
   type EditState,
@@ -93,12 +94,14 @@ export function conversion(
   strokeNumbers: readonly number[],
   nodeNumbers: readonly number[],
   connectionNumbers: readonly number[] = [],
+  amendedConnectionNumbers: readonly number[] = [],
 ): Conversion {
   return {
     id: formatId('conversion', number),
     strokeIds: strokeNumbers.map((n) => formatId('stroke', n)),
     nodeIds: nodeNumbers.map((n) => formatId('node', n)),
     connectionIds: connectionNumbers.map((n) => formatId('connection', n)),
+    amendedConnectionIds: amendedConnectionNumbers.map((n) => formatId('connection', n)),
   };
 }
 
@@ -169,6 +172,7 @@ export function sampleState(): EditState {
       conversion: document.conversions[0]!,
       nodes: document.nodes,
       connections: [],
+      amendments: [],
     },
     { kind: 'addStroke', stroke: s3 },
     { kind: 'addStroke', stroke: s4 },
@@ -177,7 +181,28 @@ export function sampleState(): EditState {
       conversion: document.conversions[1]!,
       nodes: [],
       connections: document.connections,
+      amendments: [],
     },
     { kind: 'addStroke', stroke: s5 },
   ]);
+}
+
+/**
+ * The conversion c3 in which the loose stroke s5 of `sampleState()` joins connection e1 as a
+ * late arrowhead at the end it starts from: e1 goes from directed to bidirectional.
+ */
+export function sampleAmendment(): ConvertCommand {
+  const before = sampleDocument().connections[0]!;
+  return {
+    kind: 'convert',
+    conversion: conversion(3, [5], [], [], [1]),
+    nodes: [],
+    connections: [],
+    amendments: [
+      {
+        before,
+        after: { ...before, direction: 'bidirectional', strokeIds: [...before.strokeIds, 's5'] },
+      },
+    ],
+  };
 }

@@ -13,7 +13,7 @@ import type {
 /** The longest label a node or connection can carry (data-model.md `Node.label`). */
 export const MAX_LABEL_LENGTH = 100;
 
-const SHAPES: readonly NodeShape[] = ['rectangle', 'rounded', 'diamond', 'circle'];
+const SHAPES: readonly NodeShape[] = ['rectangle', 'rounded', 'diamond', 'circle', 'hexagon'];
 const DIRECTIONS: readonly ConnectionDirection[] = ['directed', 'bidirectional', 'undirected'];
 // Control characters (line breaks and tabs included) and the Unicode line and paragraph separators.
 const NOT_SINGLE_LINE = /[\p{Cc}\p{Zl}\p{Zp}]/u;
@@ -165,9 +165,74 @@ function connectionProblem(connection: Connection, nodeIds: ReadonlySet<string>)
   return null;
 }
 
-/** True when `a` lists every member of `b` exactly once and nothing else. */
-function sameMembers(a: readonly string[], b: ReadonlySet<string>): boolean {
-  return a.length === b.size && new Set(a).size === b.size && a.every((item) => b.has(item));
+/**
+ * The conversion records against the elements (data-model.md of 002, invariants 4a to 4d).
+ * `ownerOf` gives, for every stroke that belongs to an element, that element's id.
+ */
+function conversionProblem(
+  document: DiagramDocument,
+  elementIds: ReadonlySet<string>,
+  ownerOf: ReadonlyMap<string, string>,
+): string | null {
+  const created = new Set<string>();
+  const listed = new Set<string>();
+  for (const conversion of document.conversions) {
+    const { id, nodeIds, connectionIds, amendedConnectionIds } = conversion;
+    if (nodeIds.length + connectionIds.length + amendedConnectionIds.length < 1) {
+      return `conversion ${id} created or amended no elements`;
+    }
+    // 4b: an amended connection was created by an earlier conversion.
+    let previousAmended = 0;
+    for (const amendedId of amendedConnectionIds) {
+      const number = idNumber(amendedId, 'connection');
+      if (number === null || !created.has(amendedId)) {
+        return `conversion ${id} amends ${amendedId}, which no earlier conversion created`;
+      }
+      if (number <= previousAmended) {
+        return `conversion ${id} does not list its amended connections once each, in order`;
+      }
+      previousAmended = number;
+    }
+    // 4a: every element is created by exactly one conversion.
+    for (const [index, elementId] of [...nodeIds, ...connectionIds].entries()) {
+      const expectedKind: IdKind = index < nodeIds.length ? 'node' : 'connection';
+      if (!elementIds.has(elementId) || idNumber(elementId, expectedKind) === null) {
+        return `conversion ${id} refers to an element that does not exist`;
+      }
+      if (created.has(elementId)) {
+        return `${elementId} appears in more than one conversion`;
+      }
+      created.add(elementId);
+    }
+    // 4c and 4d: its strokes are listed once, and belong to what it created or amended.
+    const touched = new Set([...nodeIds, ...connectionIds, ...amendedConnectionIds]);
+    const withStroke = new Set<string>();
+    for (const strokeId of conversion.strokeIds) {
+      const owner = ownerOf.get(strokeId);
+      if (owner === undefined || !touched.has(owner)) {
+        return `conversion ${id} lists stroke ${strokeId}, which belongs to none of its elements`;
+      }
+      if (listed.has(strokeId)) {
+        return `stroke ${strokeId} is listed by more than one conversion, or twice by one`;
+      }
+      listed.add(strokeId);
+      withStroke.add(owner);
+    }
+    if (withStroke.size !== touched.size) {
+      return `conversion ${id} lists no stroke for one of its elements`;
+    }
+  }
+  for (const elementId of elementIds) {
+    if (!created.has(elementId)) {
+      return `${elementId} does not appear in any conversion`;
+    }
+  }
+  for (const [strokeId, owner] of ownerOf) {
+    if (!listed.has(strokeId)) {
+      return `stroke ${strokeId} of ${owner} is not listed by any conversion`;
+    }
+  }
+  return null;
 }
 
 function firstProblem(document: DiagramDocument): string | null {
@@ -208,7 +273,7 @@ function firstProblem(document: DiagramDocument): string | null {
     elements.push(connection);
   }
 
-  const used = new Set<string>();
+  const ownerOf = new Map<string, string>();
   for (const element of elements) {
     for (const strokeId of element.strokeIds) {
       const stroke = strokeById.get(strokeId);
@@ -218,48 +283,20 @@ function firstProblem(document: DiagramDocument): string | null {
       if (stroke.held) {
         return `${element.id} uses the held stroke ${strokeId}`;
       }
-      if (used.has(strokeId)) {
+      if (ownerOf.has(strokeId)) {
         return `stroke ${strokeId} belongs to more than one element`;
       }
-      used.add(strokeId);
+      ownerOf.set(strokeId, element.id);
     }
   }
 
-  const elementById = new Map(elements.map((element) => [element.id, element]));
-  const recorded = new Set<string>();
-  for (const conversion of conversions) {
-    const elementIds = [...conversion.nodeIds, ...conversion.connectionIds];
-    if (elementIds.length < 1) {
-      return `conversion ${conversion.id} created no elements`;
-    }
-    const expectedStrokes = new Set<string>();
-    for (const [index, elementId] of elementIds.entries()) {
-      const element = elementById.get(elementId);
-      const expectedKind: IdKind = index < conversion.nodeIds.length ? 'node' : 'connection';
-      if (element === undefined || idNumber(elementId, expectedKind) === null) {
-        return `conversion ${conversion.id} refers to an element that does not exist`;
-      }
-      if (recorded.has(elementId)) {
-        return `${elementId} appears in more than one conversion`;
-      }
-      recorded.add(elementId);
-      for (const strokeId of element.strokeIds) expectedStrokes.add(strokeId);
-    }
-    if (!sameMembers(conversion.strokeIds, expectedStrokes)) {
-      return `conversion ${conversion.id} does not list exactly the strokes of its elements`;
-    }
-  }
-  for (const element of elements) {
-    if (!recorded.has(element.id)) {
-      return `${element.id} does not appear in any conversion`;
-    }
-  }
-  return null;
+  return conversionProblem(document, new Set(elements.map((element) => element.id)), ownerOf);
 }
 
 /**
  * Checks every invariant of the data model (ids, references, one element per stroke, one
- * conversion per element, held strokes, self-links, counters) and every field rule.
+ * creating conversion per element, one conversion per converted stroke, held strokes,
+ * self-links, counters) and every field rule.
  */
 export function validateDocument(document: DiagramDocument): Result<DiagramDocument> {
   const problem = firstProblem(document);

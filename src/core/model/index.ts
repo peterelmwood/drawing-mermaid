@@ -2,6 +2,7 @@ export type {
   AddStrokeCommand,
   Command,
   Connection,
+  ConnectionAmendment,
   ConnectionDirection,
   Conversion,
   ConvertCommand,

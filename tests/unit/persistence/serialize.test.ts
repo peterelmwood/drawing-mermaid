@@ -27,6 +27,7 @@ function oneNodeState(): EditState {
       conversion: conversion(1, [1], [1]),
       nodes: [node(1, 'rectangle', box(0, 0, 10, 5), [1])],
       connections: [],
+      amendments: [],
     },
   ]);
 }
@@ -34,14 +35,14 @@ function oneNodeState(): EditState {
 describe('format constants', () => {
   it('names the format and its version', () => {
     expect(FORMAT_TAG).toBe('drawing-mermaid');
-    expect(FORMAT_VERSION).toBe(1);
+    expect(FORMAT_VERSION).toBe(2);
   });
 });
 
 describe('serialize', () => {
   it('writes an empty drawing as compact JSON with the fields in the published order', () => {
     expect(serialize(emptyState())).toBe(
-      '{"format":"drawing-mermaid","version":1,"mermaid":null,' +
+      '{"format":"drawing-mermaid","version":2,"mermaid":null,' +
         '"document":{"strokes":[],"nodes":[],"connections":[],"conversions":[],' +
         '"nextIds":{"stroke":1,"node":1,"connection":1,"conversion":1}},' +
         '"history":{"undo":[],"redo":[]}}',
@@ -53,14 +54,17 @@ describe('serialize', () => {
     const n1 =
       '{"id":"n1","shape":"rectangle","bounds":{"x":0,"y":0,"width":10,"height":5},' +
       '"label":null,"strokeIds":["s1"]}';
-    const c1 = '{"id":"c1","strokeIds":["s1"],"nodeIds":["n1"],"connectionIds":[]}';
+    const c1 =
+      '{"id":"c1","strokeIds":["s1"],"nodeIds":["n1"],"connectionIds":[],' +
+      '"amendedConnectionIds":[]}';
     expect(serialize(oneNodeState())).toBe(
-      '{"format":"drawing-mermaid","version":1,' +
+      '{"format":"drawing-mermaid","version":2,' +
         '"mermaid":"flowchart TD\\n    n1[\\"Node 1\\"]",' +
         `"document":{"strokes":[${s1}],"nodes":[${n1}],"connections":[],"conversions":[${c1}],` +
         '"nextIds":{"stroke":2,"node":2,"connection":1,"conversion":2}},' +
         `"history":{"undo":[{"kind":"addStroke","stroke":${s1}},` +
-        `{"kind":"convert","conversion":${c1},"nodes":[${n1}],"connections":[]}],"redo":[]}}`,
+        `{"kind":"convert","conversion":${c1},"nodes":[${n1}],"connections":[],` +
+        '"amendments":[]}],"redo":[]}}',
     );
   });
 

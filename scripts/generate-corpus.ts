@@ -34,6 +34,8 @@ SCENES.forEach((scene, index) => {
     const sketch = {
       name: `${built.name}-${String(variant)}`,
       description: built.description,
+      // Only the scenes of feature 002 have a group, so older sketch files stay as they were.
+      ...(built.group === undefined ? {} : { group: built.group }),
       // Each point is written as [x, y, t] to keep the files small.
       passes: built.passes.map((strokes) =>
         strokes.map((points) => points.map((point) => [point.x, point.y, point.t])),
