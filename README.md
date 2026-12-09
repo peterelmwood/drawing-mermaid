@@ -32,7 +32,11 @@ flowchart TD
 
 Known limits of this version: flowcharts only; shapes should be roughly upright; a closed outline that is none of the four shapes (a hexagon, say) is read as the nearest of them, usually a circle; an arrowhead added after its line was converted is not picked up.
 
-## Run it
+## Use it online
+
+The app is published at <https://peterelmwood.github.io/drawing-mermaid/>. Each push to `main` rebuilds and redeploys it through [`.github/workflows/pages.yml`](.github/workflows/pages.yml); the site is the same static build that `npm run build` produces.
+
+## Run it locally
 
 Requires [Node.js](https://nodejs.org/) 24 or later.
 
