@@ -8,7 +8,7 @@ npx @peterelmwood/drawing-mermaid
 
 ## What is published
 
-`npm run package` builds the app and assembles the package in `build/package/`:
+`bun run package` builds the app and assembles the package in `build/package/`:
 
 | Path                      | What it is                                                            |
 | ------------------------- | --------------------------------------------------------------------- |
@@ -23,7 +23,7 @@ The published package has no dependencies, because everything the app needs is a
 To look at exactly what would be uploaded, without uploading anything:
 
 ```powershell
-npm run package
+bun run package
 ```
 
 ```powershell
@@ -43,7 +43,7 @@ npm can only register a trusted publisher on a package that already exists, so t
 2. Assemble and publish. A scoped package is private unless told otherwise, and private packages need a paid npm plan, so the access is stated:
 
    ```powershell
-   npm run package
+   bun run package
    ```
 
    ```powershell
@@ -67,7 +67,7 @@ From then on no token or password is needed: npm accepts a publish because it co
 
 ## Every later release
 
-1. In a pull request, raise `version` in `package.json` (and run `npm install` so `package-lock.json` follows). Merge it.
+1. In a pull request, raise `version` in `package.json`. Merge it.
 2. On GitHub, publish a **Release** whose tag is `v` followed by that version, for example `v0.2.0`, on `main`.
 3. The [`Publish`](../.github/workflows/publish.yml) workflow runs the static checks, the type check and the tests, builds and assembles the package, checks the licenses, and publishes it. If the tag and the version in `package.json` differ, it stops before publishing.
 

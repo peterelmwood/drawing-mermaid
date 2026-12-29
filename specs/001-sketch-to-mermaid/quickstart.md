@@ -6,16 +6,16 @@ How to run the app and prove the feature works. Details of formats and behavior 
 
 ## Prerequisites
 
-- Node.js 24 or later and npm
-- For end-to-end tests, Playwright's browsers: `npx playwright install`
+- Node.js 24 or later and Bun 1.4 or later
+- For end-to-end tests, Playwright's browsers: `bunx playwright install`
 
 ## Setup and run
 
 ```text
-npm install
-npm run dev        # serves the app locally; open the printed URL
-npm run build      # produces the static site in dist/
-npm run preview    # serves dist/ for a production-like check
+bun install
+bun run dev        # serves the app locally; open the printed URL
+bun run build      # produces the static site in dist/
+bun run preview    # serves dist/ for a production-like check
 ```
 
 ## Quality gates
@@ -24,18 +24,18 @@ Run these before merging. CI runs the same commands.
 
 | Command | Proves | Expected |
 | --- | --- | --- |
-| `npm run lint` | formatting and lint rules | no errors, no warnings |
-| `npm run typecheck` | static types | no errors |
-| `npm test` | unit and property tests | all pass |
-| `npm run mutation` | tests detect injected bugs in `src/core` | mutation score at least 80 |
-| `npm run accuracy` | recognition on the labelled corpus | at least 90% exact matches, not below the baseline, every output valid |
-| `npm run perf` | conversion pass budget (PB-2) | every median within its budget |
-| `npm run e2e` | acceptance flows in Chromium, Firefox and WebKit, and in-browser budgets (PB-1, PB-3, PB-4) in Chromium | all pass |
-| `npm run licenses` | every dependency shipped with the app has an MIT-compatible license | no violations |
+| `bun run lint` | formatting and lint rules | no errors, no warnings |
+| `bun run typecheck` | static types | no errors |
+| `bun run test` | unit and property tests | all pass |
+| `bun run mutation` | tests detect injected bugs in `src/core` | mutation score at least 80 |
+| `bun run accuracy` | recognition on the labelled corpus | at least 90% exact matches, not below the baseline, every output valid |
+| `bun run perf` | conversion pass budget (PB-2) | every median within its budget |
+| `bun run e2e` | acceptance flows in Chromium, Firefox and WebKit, and in-browser budgets (PB-1, PB-3, PB-4) in Chromium | all pass |
+| `bun run licenses` | every dependency shipped with the app has an MIT-compatible license | no violations |
 
-`npm run check` runs the first four in order. `npm run e2e` builds the app itself. `npm run licenses` also inspects the built app, so run `npm run build` before it.
+`bun run check` runs the first four in order. `bun run e2e` builds the app itself. `bun run licenses` also inspects the built app, so run `bun run build` before it.
 
-When recognition has improved and the corpus rate has gone up, `npm run accuracy:baseline` records the new rate as the baseline that later runs must not fall below. `npm run corpus:generate` regenerates the synthetic sketches from their fixed seeds.
+When recognition has improved and the corpus rate has gone up, `bun run accuracy:baseline` records the new rate as the baseline that later runs must not fall below. `bun run corpus:generate` regenerates the synthetic sketches from their fixed seeds.
 
 ## Manual validation scenarios
 

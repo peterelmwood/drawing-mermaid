@@ -27,22 +27,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      # GitHub sends no security alerts for bun.lock, so CI looks for known problems itself.
+      - name: Known vulnerabilities (high or critical)
+        run: bun audit --audit-level=high
       - name: Static checks (zero warnings)
-        run: npm run lint
+        run: bun run lint
       - name: Type check
-        run: npm run typecheck
+        run: bun run typecheck
       - name: Unit and property tests
-        run: npm test
+        run: bun run test
       - name: Recognition accuracy gate
-        run: npm run accuracy
+        run: bun run accuracy
       - name: Conversion performance budget
-        run: npm run perf
+        run: bun run perf
       - name: Build
-        run: npm run build
+        run: bun run build
       - name: Dependency licenses
-        run: npm run licenses
+        run: bun run licenses
 
   mutation:
     name: Mutation testing (core, score of at least 80)
@@ -53,9 +56,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run mutation
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run mutation
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -72,10 +75,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps
-      - run: npm run e2e
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps
+      - run: bun run e2e
         env:
           CI: 'true'
       - uses: actions/upload-artifact@v4

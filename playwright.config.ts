@@ -20,7 +20,7 @@ export default defineConfig({
   ],
   // The tests run against the production build, served by Vite's preview server.
   webServer: {
-    command: 'npm run build && npm run preview',
+    command: 'bun run build && bun run preview',
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

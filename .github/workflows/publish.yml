@@ -33,9 +33,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
           registry-url: https://registry.npmjs.org
-      - run: npm ci
+      # Pinned to a commit: this job can publish the package.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile
       - name: The release tag matches the version in package.json
         env:
           TAG: ${{ github.event.release.tag_name }}
@@ -46,15 +47,15 @@ jobs:
             exit 1
           fi
       - name: Static checks (zero warnings)
-        run: npm run lint
+        run: bun run lint
       - name: Type check
-        run: npm run typecheck
+        run: bun run typecheck
       - name: Unit and property tests
-        run: npm test
+        run: bun run test
       - name: Build the app and assemble the package
-        run: npm run package
+        run: bun run package
       - name: Dependency licenses of the built app
-        run: npm run licenses
+        run: bun run licenses
       - name: The packaged command runs
         run: test "$(node build/package/bin/main.js --version)" = "$(node --print "require('./package.json').version")"
       - name: Publish

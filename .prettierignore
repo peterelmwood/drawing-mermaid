@@ -6,9 +6,7 @@ reports/
 playwright-report/
 test-results/
 .stryker-tmp/
-package-lock.json
-yarn.lock
-pnpm-lock.yaml
+bun.lock
 
 # Spec Kit and agent files are managed by their own tools
 .specify/

@@ -29,12 +29,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
       - uses: actions/configure-pages@v6
-      - run: npm ci
-      - run: npm run build
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
       - name: Dependency licenses of the built app
-        run: npm run licenses
+        run: bun run licenses
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

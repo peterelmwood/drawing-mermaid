@@ -9,7 +9,7 @@
 // needs is already bundled into dist/). The repository's own package.json stays private, so
 // the repository root can never be published by mistake.
 //
-// Usage: npm run package   (builds the app first), then publish build/package.
+// Usage: bun run package   (builds the app first), then publish build/package.
 
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -50,7 +50,7 @@ function compileCli(root: string, out: string): void {
   mkdirSync(join(out, 'bin'), { recursive: true });
   for (const name of CLI_SOURCES) {
     const source = readFileSync(join(root, 'src', 'cli', name), 'utf8');
-    // Types are checked by `npm run typecheck`; this only removes them.
+    // Types are checked by `bun run typecheck`; this only removes them.
     const { outputText } = ts.transpileModule(source, {
       fileName: name,
       compilerOptions: {
@@ -138,7 +138,7 @@ function main(): void {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..');
   const out = join(root, 'build', 'package');
   if (!existsSync(join(root, 'dist', 'index.html'))) {
-    console.error('There is no build in dist/; run "npm run build" first (or "npm run package").');
+    console.error('There is no build in dist/; run "bun run build" first (or "bun run package").');
     process.exitCode = 1;
     return;
   }
