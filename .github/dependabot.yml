@@ -16,6 +16,11 @@ updates:
       small-updates:
         patterns: ['*']
         update-types: ['minor', 'patch']
+    ignore:
+      # These types describe Node itself. They keep the major version of the Node that
+      # package.json and the workflows ask for, so raise them together.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
 
   # Actions used in .github/workflows.
   - package-ecosystem: 'github-actions'
