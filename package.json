@@ -21,6 +21,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "packageManager": "bun@1.4.5",
   "engines": {
     "node": ">=24"
   },
@@ -38,8 +39,8 @@
     "perf": "tsx tests/perf/conversion.gate.ts",
     "e2e": "playwright test",
     "licenses": "tsx scripts/check-licenses.ts",
-    "package": "npm run build && tsx scripts/package-app.ts",
-    "check": "npm run lint && npm run typecheck && npm test && npm run mutation",
+    "package": "bun run build && tsx scripts/package-app.ts",
+    "check": "bun run lint && bun run typecheck && bun run test && bun run mutation",
     "corpus:generate": "tsx scripts/generate-corpus.ts"
   },
   "dependencies": {

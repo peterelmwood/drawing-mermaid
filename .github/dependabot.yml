@@ -1,0 +1,32 @@
+# Dependabot: which dependencies are checked, and how updates arrive.
+# Small (minor and patch) updates come as one grouped pull request a month, large (major)
+# ones as separate pull requests. Security fixes do not wait for the schedule, but they need
+# Dependabot security updates switched on in the repository settings.
+# Dependabot has no security updates for bun, so bun is checked every week instead.
+version: 2
+
+updates:
+  # JavaScript packages (package.json, bun.lock).
+  - package-ecosystem: 'bun'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 3
+    groups:
+      small-updates:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+
+  # Actions used in .github/workflows.
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'monthly'
+    open-pull-requests-limit: 3
+    groups:
+      small-updates:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+      security-fixes:
+        applies-to: 'security-updates'
+        patterns: ['*']

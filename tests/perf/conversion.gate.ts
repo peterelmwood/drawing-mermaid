@@ -8,7 +8,7 @@
 // which is what the 16 ms budget is measured on. The first pass over strokes that have never
 // been examined (after opening a file) is measured too, against the 100 ms of PB-3.
 //
-// Run with `npm run perf`. It is a plain Node script, not a Vitest file: Vitest reaches every
+// Run with `bun run perf`. It is a plain Node script, not a Vitest file: Vitest reaches every
 // imported function through a module object, which makes this code about three times slower
 // than it is in the built app.
 

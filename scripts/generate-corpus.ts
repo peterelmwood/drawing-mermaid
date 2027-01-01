@@ -1,6 +1,6 @@
 // Writes the accuracy corpus: every scene in tests/corpus/scenes.ts, drawn by a seeded
 // simulated hand, with the Mermaid text its author would expect. Run with
-// `npm run corpus:generate`. The output is deterministic, so running it again without
+// `bun run corpus:generate`. The output is deterministic, so running it again without
 // changing a scene changes nothing.
 
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

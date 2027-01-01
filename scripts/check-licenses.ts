@@ -2,11 +2,13 @@
 // everything they depend on) has a license that is compatible with this project's MIT
 // license (research R9). Development tools are not shipped and are not checked.
 //
-// Usage: npm run licenses
+// Usage: bun run licenses
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import ts from 'typescript';
 
 /** Licenses whose terms allow use in an MIT-licensed product without further obligations. */
 export const ALLOWED_LICENSES: readonly string[] = [
@@ -41,16 +43,24 @@ export const NOT_SHIPPED: Readonly<Record<string, { reason: string; marker: stri
 /** Text that identifies the MIT license in a license file. */
 const MIT_TEXT = 'Permission is hereby granted, free of charge, to any person obtaining a copy';
 
-interface LockPackage {
-  readonly version?: string;
-  readonly license?: string;
-  readonly dev?: boolean;
-  readonly devOptional?: boolean;
-  readonly link?: boolean;
+type Requirements = Readonly<Record<string, string>>;
+
+/** What a package in bun.lock needs, next to its name and version. */
+interface LockRequirements {
+  readonly dependencies?: Requirements;
+  readonly optionalDependencies?: Requirements;
+  readonly peerDependencies?: Requirements;
 }
 
+/** The parts of bun.lock this check reads. */
 interface Lockfile {
-  readonly packages: Readonly<Record<string, LockPackage>>;
+  readonly workspaces: Readonly<Record<string, LockRequirements>>;
+  /**
+   * Each package by the place it is installed: "name", or "parent/name" for a copy that only
+   * the parent uses. The value starts with "name@version"; one later item is an object that
+   * says what the package needs.
+   */
+  readonly packages: Readonly<Record<string, readonly [string, ...unknown[]]>>;
 }
 
 interface Manifest {
@@ -76,11 +86,8 @@ export function isAllowed(
   return allowed.includes(text);
 }
 
-/** The license a package declares, from the lockfile or, failing that, its own manifest. */
-function declaredLicense(root: string, path: string, entry: LockPackage): string | null {
-  if (typeof entry.license === 'string') {
-    return entry.license;
-  }
+/** The license a package declares in its manifest or, failing that, its license file. */
+function declaredLicense(root: string, path: string): string | null {
   let manifest: Manifest;
   try {
     manifest = JSON.parse(readFileSync(join(root, path, 'package.json'), 'utf8')) as Manifest;
@@ -134,24 +141,85 @@ export interface ShippedPackage {
   readonly license: string | null;
 }
 
+/** Reads bun.lock, which is JSON with trailing commas. */
+function readLockfile(root: string): Lockfile {
+  const path = join(root, 'bun.lock');
+  const parsed: { config?: unknown; error?: ts.Diagnostic } = ts.parseConfigFileTextToJson(
+    path,
+    readFileSync(path, 'utf8'),
+  );
+  if (parsed.error !== undefined) {
+    throw new Error(
+      `bun.lock cannot be read: ${ts.flattenDiagnosticMessageText(parsed.error.messageText, ' ')}`,
+    );
+  }
+  return parsed.config as Lockfile;
+}
+
+/** The names a package needs to run; its development dependencies are not among them. */
+function requiredNames(entry: LockRequirements): string[] {
+  return Object.keys({
+    ...entry.dependencies,
+    ...entry.optionalDependencies,
+    ...entry.peerDependencies,
+  });
+}
+
+/** The package names in a lockfile key: "@a/b/c" is "@a/b", then "c". */
+function keyNames(key: string): string[] {
+  return key.match(/@[^/]+\/[^/]+|[^/]+/g) ?? [];
+}
+
+/** The lockfile key a dependency resolves to: the nearest copy, as Node looks it up. */
+function resolveKey(lock: Lockfile, from: string, name: string): string | null {
+  const parents = keyNames(from);
+  for (let depth = parents.length; depth >= 0; depth -= 1) {
+    const key = [...parents.slice(0, depth), name].join('/');
+    if (key in lock.packages) {
+      return key;
+    }
+  }
+  return null;
+}
+
 /** Every package that ships with the app, in the order of the lockfile. */
 export function shippedPackages(root: string): ShippedPackage[] {
-  const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8')) as Lockfile;
+  const lock = readLockfile(root);
+  // Follow the production dependencies down; what is never reached is development-only.
+  const reached = new Set<string>();
+  const visit = (from: string, entry: LockRequirements): void => {
+    for (const name of requiredNames(entry)) {
+      const key = resolveKey(lock, from, name);
+      if (key === null && entry.dependencies?.[name] !== undefined) {
+        throw new Error(
+          `bun.lock has no entry for ${name}, which ${from || 'this project'} needs.`,
+        );
+      }
+      // An optional package or peer that is not installed has no entry, and does not ship.
+      if (key === null || reached.has(key)) {
+        continue;
+      }
+      reached.add(key);
+      const needs = lock.packages[key]?.find((item) => typeof item === 'object' && item !== null);
+      visit(key, needs ?? {});
+    }
+  };
+  visit('', lock.workspaces[''] ?? {});
+
   const shipped: ShippedPackage[] = [];
-  for (const [path, entry] of Object.entries(lock.packages)) {
-    // The empty path is this project; development-only packages are not shipped.
-    if (path === '' || entry.dev === true || entry.devOptional === true || entry.link === true) {
+  for (const [key, [id]] of Object.entries(lock.packages)) {
+    const name = keyNames(key).at(-1) ?? key;
+    if (!reached.has(key) || name in NOT_SHIPPED) {
       continue;
     }
-    const name = path.replace(/^.*node_modules\//, '');
-    if (name in NOT_SHIPPED) {
-      continue;
-    }
+    const path = keyNames(key)
+      .map((part) => `node_modules/${part}`)
+      .join('/');
     shipped.push({
       name,
-      version: entry.version ?? 'unknown',
+      version: id.slice(id.lastIndexOf('@') + 1),
       path,
-      license: declaredLicense(root, path, entry),
+      license: declaredLicense(root, path),
     });
   }
   return shipped;
@@ -215,7 +283,7 @@ function main(): void {
   }
   if (!existsSync(join(root, 'dist'))) {
     console.log(
-      'There is no build in dist/ to check; run "npm run build" first for the full check.',
+      'There is no build in dist/ to check; run "bun run build" first for the full check.',
     );
   }
 }

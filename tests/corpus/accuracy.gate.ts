@@ -4,8 +4,8 @@
 // tests/corpus/sketches is drawn into an empty session, with a conversion after each pause,
 // and the Mermaid text that results is compared with the text its author expected.
 //
-// Run with `npm run accuracy`. After a deliberate improvement, record the new rate with
-// `npm run accuracy:baseline`.
+// Run with `bun run accuracy`. After a deliberate improvement, record the new rate with
+// `bun run accuracy:baseline`.
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

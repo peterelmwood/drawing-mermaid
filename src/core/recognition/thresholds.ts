@@ -1,5 +1,5 @@
 // Every number that recognition depends on, in one place (research R2 to R4). They are tuned
-// against the accuracy corpus; change one here and `npm run accuracy` says what it did.
+// against the accuracy corpus; change one here and `bun run accuracy` says what it did.
 
 // --- Closed outlines (research R2) ---
 

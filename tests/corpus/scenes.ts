@@ -1,4 +1,4 @@
-// The diagrams the accuracy corpus is made of. `npm run corpus:generate` draws each one with
+// The diagrams the accuracy corpus is made of. `bun run corpus:generate` draws each one with
 // a seeded simulated hand and writes it to tests/corpus/sketches/. Add a scene here, run the
 // generator, and the accuracy gate picks it up.
 

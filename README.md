@@ -40,7 +40,7 @@ Known limits of this version: flowcharts only; a shape that is about as wide as 
 
 ## Use it online
 
-The app is published at <https://peterelmwood.github.io/drawing-mermaid/>. Each push to `main` rebuilds and redeploys it through [`.github/workflows/pages.yml`](.github/workflows/pages.yml); the site is the same static build that `npm run build` produces.
+The app is published at <https://peterelmwood.github.io/drawing-mermaid/>. Each push to `main` rebuilds and redeploys it through [`.github/workflows/pages.yml`](.github/workflows/pages.yml); the site is the same static build that `bun run build` produces.
 
 ## Install from npm
 
@@ -56,17 +56,17 @@ Add `--port <number>` to choose the port. The package contains the built app and
 
 ## Run it locally
 
-Requires [Node.js](https://nodejs.org/) 24 or later.
+Requires [Node.js](https://nodejs.org/) 24 or later and [Bun](https://bun.sh/) 1.4 or later, which installs the packages and runs the scripts.
 
 ```powershell
-npm install
+bun install
 ```
 
 ```powershell
-npm run dev
+bun run dev
 ```
 
-Open the address that is printed. `npm run build` produces a static site in `dist/` that can be served from any folder, and `npm run preview` serves that build locally.
+Open the address that is printed. `bun run build` produces a static site in `dist/` that can be served from any folder, and `bun run preview` serves that build locally.
 
 ## Quality gates
 
@@ -74,16 +74,16 @@ Every gate is one command, and CI ([.github/workflows/ci.yml](.github/workflows/
 
 | Command             | Checks                                                                                  |
 | ------------------- | --------------------------------------------------------------------------------------- |
-| `npm run lint`      | ESLint and Prettier, with zero warnings                                                 |
-| `npm run typecheck` | TypeScript in strict mode                                                               |
-| `npm test`          | Unit and property-based tests                                                           |
-| `npm run mutation`  | Mutation testing of `src/core`; the score must be at least 80                           |
-| `npm run accuracy`  | Recognition on the labelled sketch corpus: at least 90% exact, never below the baseline |
-| `npm run perf`      | The conversion pass stays within its time budget                                        |
-| `npm run licenses`  | Every dependency shipped with the app has an MIT-compatible license (run after a build) |
-| `npm run e2e`       | End-to-end flows in Chromium, Firefox and WebKit, and in-browser time budgets           |
+| `bun run lint`      | ESLint and Prettier, with zero warnings                                                 |
+| `bun run typecheck` | TypeScript in strict mode                                                               |
+| `bun run test`      | Unit and property-based tests                                                           |
+| `bun run mutation`  | Mutation testing of `src/core`; the score must be at least 80                           |
+| `bun run accuracy`  | Recognition on the labelled sketch corpus: at least 90% exact, never below the baseline |
+| `bun run perf`      | The conversion pass stays within its time budget                                        |
+| `bun run licenses`  | Every dependency shipped with the app has an MIT-compatible license (run after a build) |
+| `bun run e2e`       | End-to-end flows in Chromium, Firefox and WebKit, and in-browser time budgets           |
 
-`npm run check` runs the first four. The end-to-end tests need Playwright's browsers once: `npx playwright install`.
+`bun run check` runs the first four. The end-to-end tests need Playwright's browsers once: `bunx playwright install`.
 
 More detail, and manual scenarios to try, are in the [quickstart](specs/001-sketch-to-mermaid/quickstart.md).
 
