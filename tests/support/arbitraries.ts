@@ -8,7 +8,7 @@
 // stroke) is skipped, so every list of steps gives a valid session and shrinking a failing
 // case stays meaningful.
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { boundsOf, center, grow } from '../../src/core/geometry';
 import {
   eligibleStrokes,
