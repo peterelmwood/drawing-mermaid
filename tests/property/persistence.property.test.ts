@@ -1,7 +1,7 @@
 // Saving and reopening loses nothing (FR-038 to FR-040, SC-005): the reopened session is the
 // saved one, and undo and redo carry on from it exactly as they would have.
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { generateMermaid } from '../../src/core/mermaid';
 import { redo, undo, type EditState } from '../../src/core/model';
@@ -18,17 +18,17 @@ function reopen(state: EditState): EditState {
 }
 
 describe('saving and reopening', () => {
-  it('gives back the same document and history', () => {
-    fc.assert(
+  it('gives back the same document and history', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         expect(reopen(state)).toEqual(state);
       }),
     );
   });
 
-  it('gives back a session in which late arrowheads amended connections, step for step', () => {
+  it('gives back a session in which late arrowheads amended connections, step for step', async () => {
     // From two nodes and their connection, so that most sessions amend it (002 FR-073).
-    fc.assert(
+    await fc.assert(
       fc.property(steps(), (chosen) => {
         const state = runSteps(chosen, sampleState());
         let original = state;
@@ -43,8 +43,8 @@ describe('saving and reopening', () => {
     );
   });
 
-  it('gives a file with the same content when a reopened session is saved again', () => {
-    fc.assert(
+  it('gives a file with the same content when a reopened session is saved again', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         // The same values; the order of the keys inside the file is not part of the format.
         expect(JSON.parse(serialize(reopen(state)))).toEqual(JSON.parse(serialize(state)));
@@ -52,8 +52,8 @@ describe('saving and reopening', () => {
     );
   });
 
-  it('stores the Mermaid text of the diagram in the file', () => {
-    fc.assert(
+  it('stores the Mermaid text of the diagram in the file', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         const file = JSON.parse(serialize(state)) as { mermaid: unknown };
         expect(file.mermaid).toBe(generateMermaid(state.document));
@@ -61,8 +61,8 @@ describe('saving and reopening', () => {
     );
   });
 
-  it('undoes step by step to the same documents before and after reopening', () => {
-    fc.assert(
+  it('undoes step by step to the same documents before and after reopening', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         let original = state;
         let reopened = reopen(state);
@@ -76,8 +76,8 @@ describe('saving and reopening', () => {
     );
   });
 
-  it('redoes step by step to the same documents before and after reopening', () => {
-    fc.assert(
+  it('redoes step by step to the same documents before and after reopening', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         let original = state;
         let reopened = reopen(state);
@@ -91,8 +91,8 @@ describe('saving and reopening', () => {
     );
   });
 
-  it('carries on with new changes identically after reopening', () => {
-    fc.assert(
+  it('carries on with new changes identically after reopening', async () => {
+    await fc.assert(
       fc.property(steps({ history: true, maxLength: 20 }), steps(), (first, more) => {
         const state = runSteps(first);
         expect(runSteps(more, reopen(state))).toEqual(runSteps(more, state));

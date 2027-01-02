@@ -1,7 +1,7 @@
 // The laws of undo and redo (data-model.md, History; constitution Principles II and III):
 // strokes are the source of truth, and every change can be taken back exactly.
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   emptyDocument,
@@ -30,8 +30,8 @@ function undoAll(state: EditState): EditState {
 }
 
 describe('history laws', () => {
-  it('keeps the document and its history valid after every step', () => {
-    fc.assert(
+  it('keeps the document and its history valid after every step', async () => {
+    await fc.assert(
       fc.property(steps(), (chosen) => {
         let state = emptyState();
         for (const next of chosen) {
@@ -43,8 +43,8 @@ describe('history laws', () => {
     );
   });
 
-  it('redo after undo restores the same document', () => {
-    fc.assert(
+  it('redo after undo restores the same document', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         fc.pre(state.history.undo.length > 0);
         const back = unwrap(redo(unwrap(undo(state))));
@@ -59,8 +59,8 @@ describe('history laws', () => {
     );
   });
 
-  it('undo after redo restores the same document and history', () => {
-    fc.assert(
+  it('undo after redo restores the same document and history', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         fc.pre(state.history.redo.length > 0);
         const back = unwrap(undo(unwrap(redo(state))));
@@ -69,8 +69,8 @@ describe('history laws', () => {
     );
   });
 
-  it('undoing a conversion gives back exactly the strokes that were drawn, held as sketch', () => {
-    fc.assert(
+  it('undoing a conversion gives back exactly the strokes that were drawn, held as sketch', async () => {
+    await fc.assert(
       fc.property(steps(), (chosen) => {
         let state = emptyState();
         for (const next of chosen) {
@@ -99,8 +99,8 @@ describe('history laws', () => {
     );
   });
 
-  it('changes the set of strokes only by drawing a stroke, or undoing or redoing that', () => {
-    fc.assert(
+  it('changes the set of strokes only by drawing a stroke, or undoing or redoing that', async () => {
+    await fc.assert(
       fc.property(steps(), (chosen) => {
         let state = emptyState();
         for (const next of chosen) {
@@ -115,8 +115,8 @@ describe('history laws', () => {
     );
   });
 
-  it('never loses a stroke to a conversion or a label', () => {
-    fc.assert(
+  it('never loses a stroke to a conversion or a label', async () => {
+    await fc.assert(
       fc.property(steps({ history: false }), (chosen) => {
         const drawn = chosen.filter((next) => next.kind === 'stroke');
         const state = runSteps(chosen);
@@ -127,8 +127,8 @@ describe('history laws', () => {
     );
   });
 
-  it('reaches the empty document when everything is undone', () => {
-    fc.assert(
+  it('reaches the empty document when everything is undone', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         const start = undoAll(state);
         expect(start.document).toEqual(emptyDocument());
@@ -137,8 +137,8 @@ describe('history laws', () => {
     );
   });
 
-  it('arrives at the same document again when everything is undone and then redone', () => {
-    fc.assert(
+  it('arrives at the same document again when everything is undone and then redone', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         let current = undoAll(state);
         while (current.history.redo.length > state.history.redo.length) {
@@ -158,19 +158,18 @@ describe('history laws', () => {
     // that a late arrowhead has something to join from the first step on.
     const start = sampleState();
 
-    it('is generated often enough for these laws to mean something', () => {
-      const amending = fc
-        .sample(steps(), { numRuns: 300, seed: 2 })
-        .filter((chosen) =>
-          runSteps(chosen, start).history.undo.some(
-            (command) => command.kind === 'convert' && command.amendments.length > 0,
-          ),
-        );
+    it('is generated often enough for these laws to mean something', async () => {
+      const sampled = await fc.sample(steps(), { numRuns: 300, seed: 2 });
+      const amending = sampled.filter((chosen) =>
+        runSteps(chosen, start).history.undo.some(
+          (command) => command.kind === 'convert' && command.amendments.length > 0,
+        ),
+      );
       expect(amending.length).toBeGreaterThan(30);
     });
 
-    it('never changes how many connections there are, their order, their ids or their labels', () => {
-      fc.assert(
+    it('never changes how many connections there are, their order, their ids or their labels', async () => {
+      await fc.assert(
         fc.property(steps(), (chosen) => {
           let state = start;
           for (const next of chosen) {
@@ -198,8 +197,8 @@ describe('history laws', () => {
       );
     });
 
-    it('only adds strokes and arrowheads to a connection, and keeps the two nodes it joins', () => {
-      fc.assert(
+    it('only adds strokes and arrowheads to a connection, and keeps the two nodes it joins', async () => {
+      await fc.assert(
         fc.property(steps(), (chosen) => {
           const state = runSteps(chosen, start);
           expect(historyProblem(state)).toBeNull();
@@ -229,8 +228,8 @@ describe('history laws', () => {
       );
     });
 
-    it('is undone to exactly the connections there were, with the added strokes held', () => {
-      fc.assert(
+    it('is undone to exactly the connections there were, with the added strokes held', async () => {
+      await fc.assert(
         fc.property(steps(), (chosen) => {
           let state = start;
           for (const next of chosen) {
@@ -260,8 +259,8 @@ describe('history laws', () => {
     });
   });
 
-  it('empties the redo stack when a new change is made', () => {
-    fc.assert(
+  it('empties the redo stack when a new change is made', async () => {
+    await fc.assert(
       fc.property(steps(), (chosen) => {
         let state = emptyState();
         for (const next of chosen) {

@@ -3,7 +3,7 @@
 // Whatever is drawn, converted and typed, the generated text is a valid Mermaid flowchart
 // (FR-020), and no label can break it (FR-027). Mermaid's own parser is the judge.
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import mermaid from 'mermaid';
 import { describe, expect, it } from 'vitest';
 import { generateMermaid } from '../../src/core/mermaid';
@@ -20,7 +20,7 @@ async function accepted(text: string): Promise<boolean> {
 describe('generated Mermaid text', () => {
   it('is accepted by Mermaid for every generated session', async () => {
     await fc.assert(
-      fc.asyncProperty(session(), async (state) => {
+      fc.property(session(), async (state) => {
         const text = generateMermaid(state.document);
         if (state.document.nodes.length === 0) {
           expect(text).toBeNull();
@@ -35,7 +35,7 @@ describe('generated Mermaid text', () => {
 
   it('is accepted by Mermaid whatever a node and a connection are labelled', async () => {
     await fc.assert(
-      fc.asyncProperty(label, label, label, async (first, second, between) => {
+      fc.property(label, label, label, async (first, second, between) => {
         const line = pts([0, 0], [10, 10]);
         const document = {
           strokes: [1, 2, 3, 4, 5].map((n) => stroke(n, line)),
@@ -70,8 +70,8 @@ describe('generated Mermaid text', () => {
     );
   });
 
-  it('has one line for the header, one for each node and one for each connection', () => {
-    fc.assert(
+  it('has one line for the header, one for each node and one for each connection', async () => {
+    await fc.assert(
       fc.property(session(), (state) => {
         const { nodes, connections } = state.document;
         const text = generateMermaid(state.document);
